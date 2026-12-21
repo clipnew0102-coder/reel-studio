@@ -110,6 +110,13 @@ if [ "$FAMILY" = rhel ]; then
 fi
 echo "$NPM_PRE" > /etc/reel-studio.npmenv
 sudo -u "$SVC_USER" bash -c "${NPM_PRE}cd $APP && npm ci --omit=dev --no-audit --no-fund"
+# The bundled SQLite binary needs a newer glibc than EL8 has: build it here if it will not load.
+SQLCHK="node -e \"new (require('better-sqlite3'))(':memory:')\""
+if ! sudo -u "$SVC_USER" bash -c "cd $APP && $SQLCHK" >/dev/null 2>&1; then
+  say "Building the database module for this OS (1-3 minutes)"
+  sudo -u "$SVC_USER" bash -c "${NPM_PRE}cd $APP/node_modules/better-sqlite3 && npm run build-release"
+  sudo -u "$SVC_USER" bash -c "cd $APP && $SQLCHK" || die "Database module still fails to load"
+fi
 
 # ---------- voice + captions (Python) ----------
 say "Installing voice (Kokoro) and caption (Whisper) engines"
