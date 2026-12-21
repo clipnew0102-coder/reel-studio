@@ -181,6 +181,7 @@ EOF
 systemctl daemon-reload
 systemctl enable --now reel-studio
 install -m 755 "$APP/scripts/update.sh" /usr/local/bin/reel-studio-update
+ln -sf /usr/local/bin/reel-studio-update /usr/bin/reel-studio-update
 
 # ---------- web (nginx + SSL) ----------
 say "Setting up the website"
