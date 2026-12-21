@@ -133,3 +133,22 @@ export async function videoTitle(videoId) {
   const d = await yt("GET", "videos", { part: "snippet", id: videoId });
   return d.items?.[0]?.snippet?.title || "";
 }
+
+// Stats of the newest uploads on the connected channel + the channel's own totals.
+export async function channelStats() {
+  const ch = await yt("GET", "channels", { part: "contentDetails,statistics,snippet", mine: "true" });
+  const c = ch.items?.[0];
+  if (!c) return null;
+  const uploads = c.contentDetails?.relatedPlaylists?.uploads;
+  const pl = uploads ? await yt("GET", "playlistItems", { part: "contentDetails", playlistId: uploads, maxResults: "50" }) : { items: [] };
+  const ids = (pl.items || []).map((i) => i.contentDetails?.videoId).filter(Boolean);
+  const vids = ids.length ? await yt("GET", "videos", { part: "snippet,statistics", id: ids.join(",") }) : { items: [] };
+  return {
+    channel: { id: c.id, title: c.snippet?.title, subscribers: Number(c.statistics?.subscriberCount || 0), views: Number(c.statistics?.viewCount || 0) },
+    videos: (vids.items || []).map((v) => ({
+      id: v.id, title: v.snippet?.title || "", published_at: v.snippet?.publishedAt,
+      thumb: v.snippet?.thumbnails?.high?.url || v.snippet?.thumbnails?.default?.url || "",
+      views: Number(v.statistics?.viewCount || 0), likes: Number(v.statistics?.likeCount || 0), comments: Number(v.statistics?.commentCount || 0),
+    })),
+  };
+}

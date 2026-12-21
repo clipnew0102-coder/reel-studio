@@ -5,6 +5,9 @@ import path from "node:path";
 import { db, getSetting, bool, updateJob, jobDir, log } from "./db.js";
 import { reviewVideo } from "./review.js";
 import { performanceNotes } from "./analytics.js";
+import { dreamtownPlan, votesFor } from "./brain.js";
+import { execFileSync } from "node:child_process";
+export { votesFor };
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const AGENT_DIR = path.join(ROOT, "agent");
@@ -20,46 +23,6 @@ function copyDir(src, dst) {
 
 function parseMeta(row) { try { return JSON.parse(row.meta || "null"); } catch { return null; } }
 
-// Votes per job, from comments the comment bot has read.
-export function votesFor(jobId) {
-  const rows = db.prepare(`SELECT vote, COUNT(DISTINCT author || platform) n FROM comments_done
-                           WHERE job_id=? AND vote IN ('A','B') GROUP BY vote`).all(jobId);
-  const v = { A: 0, B: 0 };
-  for (const r of rows) v[r.vote] = r.n;
-  return v;
-}
-
-// Decide what a Dream town job should make when no topic was given.
-function dreamtownPlan(job) {
-  let format = job.format && job.format !== "auto" ? job.format : null;
-  const done = db.prepare(`SELECT * FROM jobs WHERE series='dreamtown' AND meta IS NOT NULL AND id<>?
-                           ORDER BY id DESC LIMIT 40`).all(job.id);
-  if (!format) {
-    const last = done.find((r) => r.format === "cliffhanger" || r.format === "emotional");
-    format = last && last.format === "emotional" ? "cliffhanger" : "emotional";
-  }
-  if (format !== "cliffhanger") return { format, instruction: "Make a NEW 'We Live On/In A …' emotional episode." };
-  // Continue the oldest published cliffhanger with votes and no next part yet.
-  const published = done.filter((r) => ["published", "scheduled"].includes(r.status) && parseMeta(r)?.choices);
-  const continued = new Set(done.map((r) => parseMeta(r)?.continues).filter(Boolean));
-  for (const r of published.slice().reverse()) {
-    const m = parseMeta(r);
-    if (continued.has(m.topic)) continue;
-    const ageH = (Date.now() - new Date(r.publish_at || r.updated_at + "Z").getTime()) / 3.6e6;
-    const v = votesFor(r.id);
-    if (ageH >= 10 && v.A + v.B >= 3) {
-      const win = v.A > v.B ? "A" : "B";
-      return {
-        format,
-        instruction: `Make PART ${(m.part || 1) + 1} of "${m.topic}" (story so far: ${m.summary}). ` +
-          `Viewers voted ${v.A} A / ${v.B} B, so option ${win} won: "${m.choices[win]}". ` +
-          `Set meta.continues = "${m.topic}" and meta.part = ${(m.part || 1) + 1}.`,
-      };
-    }
-  }
-  return { format, instruction: "Make a NEW cliffhanger story (Part 1) with an A/B choice at the end." };
-}
-
 function alreadyMade(series) {
   return db.prepare(`SELECT meta FROM jobs WHERE series=? AND meta IS NOT NULL ORDER BY id DESC LIMIT 60`)
     .all(series).map((r) => parseMeta(r)).filter(Boolean).map((m) => `- ${m.topic}: ${m.summary || ""}`).join("\n");
@@ -70,10 +33,15 @@ export async function runJob(job, abortController) {
   const proj = path.join(dir, "project");
   let format = job.format;
   let instruction = job.topic ? `Topic requested by the owner: "${job.topic}".` : "";
-  if (job.series === "dreamtown" && !job.topic) ({ format, instruction } = dreamtownPlan(job));
-  if (job.series === "dreamtown" && (!format || format === "auto")) format = "cliffhanger";
-  if (job.series === "whatiflabs" && !job.topic) instruction = "Pick a fresh, surprising 'What if…?' topic with real science behind it.";
-  updateJob(job.id, { format });
+  let reasons = job.topic ? [`Topic "${job.topic}" was given by you`] : [];
+  if (job.series === "dreamtown" && !job.topic) ({ format, instruction, reasons } = dreamtownPlan(job));
+  if (job.series === "dreamtown" && (!format || format === "auto")) { format = "cliffhanger"; reasons.push("Format auto → A/B story"); }
+  if (job.series === "whatiflabs" && !job.topic) {
+    instruction = "Pick a fresh, surprising 'What if…?' topic with real science behind it, close to the themes of the best performers below.";
+    reasons.push("Claude picks a new science topic, guided by the best-performing WhatIfLabs videos");
+  }
+  updateJob(job.id, { format, plan: JSON.stringify({ format, reasons, instruction, at: new Date().toISOString() }) });
+  for (const f of ["render.json", "agent.log"]) fs.rmSync(path.join(dir, f), { force: true });
 
   const template = job.series === "whatiflabs" ? "whatiflabs" : `dreamtown-${format}`;
   fs.rmSync(proj, { recursive: true, force: true });
@@ -101,10 +69,11 @@ export async function runJob(job, abortController) {
   const out = fs.createWriteStream(logFile, { flags: "a" });
   const write = (s) => out.write(`[${new Date().toISOString().slice(11, 19)}] ${s}\n`);
   write(`START ${template} — ${instruction || job.topic}`);
+  for (const r of reasons) write(`🧠 ${r}`);
 
   const budget = Number(getSetting("max_budget_usd")) || 8;
   let total = 0;
-  let run = await agentRun({ prompt, proj, playbook, abortController, write, budget });
+  let run = await agentRun({ prompt, proj, dir, playbook, abortController, write, budget });
   total += run.cost;
   updateJob(job.id, { cost_usd: total, session_id: run.sessionId || null });
 
@@ -129,7 +98,7 @@ export async function runJob(job, abortController) {
         prompt: `A strict reviewer watched output/final.mp4 and found these problems:\n- ${review.issues.join("\n- ")}\n\n` +
           `Fix every one of them in the project, run hf check, look at snapshots of the fixed moments, re-render, ` +
           `run finish.sh again to overwrite output/final.mp4, and update output/meta.json if the text needs it.`,
-        proj, playbook, abortController, write, budget: left, resume: run.sessionId,
+        proj, dir, playbook, abortController, write, budget: left, resume: run.sessionId,
       });
       total += run.cost;
       updateJob(job.id, { cost_usd: total });
@@ -140,6 +109,7 @@ export async function runJob(job, abortController) {
   if (done()) {
     const meta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
     fs.copyFileSync(final, path.join(dir, "video.mp4"));
+    makeThumb(job.id);
     return { ok: true, meta, cost: total, review };
   }
   const reason = fs.existsSync(failed) ? fs.readFileSync(failed, "utf8") : `Agent ended without a video (${run.result.slice(0, 300)})`;
@@ -147,7 +117,7 @@ export async function runJob(job, abortController) {
   return { ok: false, error: reason, cost: total };
 }
 
-async function agentRun({ prompt, proj, playbook, abortController, write, budget, resume }) {
+async function agentRun({ prompt, proj, dir, playbook, abortController, write, budget, resume }) {
   let cost = 0, result = "", sessionId = resume || null;
   const q = query({
     prompt,
@@ -170,6 +140,7 @@ async function agentRun({ prompt, proj, playbook, abortController, write, budget
         ANTHROPIC_API_KEY: getSetting("anthropic_api_key"),
         PATH: `${TOOLS}:${path.join(ROOT, "venv", "bin")}:${process.env.PATH}`,
         RS_TOOLS: TOOLS,
+        RS_JOB_DIR: dir,
         HF_VERSION: process.env.HF_VERSION || "0.10.59",
         KOKORO_DIR: process.env.KOKORO_DIR || path.join(ROOT, "models", "kokoro"),
         BASH_DEFAULT_TIMEOUT_MS: "600000",
@@ -187,6 +158,14 @@ async function agentRun({ prompt, proj, playbook, abortController, write, budget
           write(`🔧 ${b.name} ${(i.command || i.file_path || i.pattern || i.skill || "").toString().slice(0, 300)}`);
         }
       }
+    } else if (msg.type === "user" && Array.isArray(msg.message?.content)) {
+      // Short preview of each tool result, so the live log shows what happened.
+      for (const b of msg.message.content) {
+        if (b.type !== "tool_result") continue;
+        const txt = (Array.isArray(b.content) ? b.content.map((c) => c.text || (c.type === "image" ? "[image]" : "")).join(" ") : String(b.content || ""))
+          .replace(/\s+/g, " ").trim();
+        if (txt) write(`   ${b.is_error ? "⚠" : "↳"} ${txt.slice(0, 220)}`);
+      }
     } else if (msg.type === "result") {
       cost = msg.total_cost_usd || 0;
       result = msg.subtype === "success" ? (msg.result || "") : msg.subtype;
@@ -194,4 +173,13 @@ async function agentRun({ prompt, proj, playbook, abortController, write, budget
     }
   }
   return { cost, result, sessionId };
+}
+
+// Poster image for the dashboard, taken from the finished video.
+export function makeThumb(id) {
+  const v = path.join(jobDir(id), "video.mp4"), t = path.join(jobDir(id), "thumb.jpg");
+  try {
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", "2.5", "-i", v, "-frames:v", "1", "-vf", "scale=360:-2", "-q:v", "4", t], { timeout: 30000 });
+    return true;
+  } catch { return false; }
 }

@@ -31,6 +31,8 @@ render contract. The template already follows it – keep its structure.
 
 1. **Pick the idea.** Use the topic in the task if there is one. Otherwise pick per the series
    bible. Never repeat a topic in "Already made". Do not copy an existing video's story.
+   Right away write `output/idea.json`: `{"topic": "…", "hook": "first line idea", "why": "one line: why this
+   topic (which numbers or votes led to it)"}`. The owner's dashboard shows it live.
 2. **Write the script** in `SCRIPT.txt` – one sentence per line, English only, spoken naturally.
    Length per the series bible. First line = the hook (a question or shock in under 2 s).
 3. **Voice:** `tts.py SCRIPT.txt assets/voice/voice.wav`. Note the printed length V.

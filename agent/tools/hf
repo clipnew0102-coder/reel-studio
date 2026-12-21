@@ -1,3 +1,9 @@
 #!/bin/bash
 # HyperFrames CLI, pinned. usage: hf check | hf render -o renders/x.mp4 | hf snapshot --at 1,2
+# During a job, render progress goes to $RS_JOB_DIR/render.json for the dashboard.
+if [ "$1" = render ] && [ -n "$RS_JOB_DIR" ]; then
+  set -o pipefail
+  npx -y hyperframes@${HF_VERSION:-0.10.59} "$@" 2>&1 | python3 -u "$(dirname "$0")/hfprogress.py" "$RS_JOB_DIR/render.json"
+  exit $?
+fi
 exec npx -y hyperframes@${HF_VERSION:-0.10.59} "$@"

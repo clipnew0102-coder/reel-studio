@@ -39,7 +39,21 @@ CREATE TABLE IF NOT EXISTS activity (
 `);
 
 // Migrations for newer columns.
-for (const col of ["attempts INTEGER DEFAULT 0", "views INTEGER", "likes INTEGER", "review TEXT", "session_id TEXT"]) {
+db.exec(`
+CREATE TABLE IF NOT EXISTS posts (
+  key TEXT PRIMARY KEY,            -- platform:platformPostId
+  platform TEXT, post_id TEXT, url TEXT, job_id INTEGER, series TEXT,
+  title TEXT, published_at TEXT, thumb TEXT,
+  views INTEGER DEFAULT 0, likes INTEGER DEFAULT 0, comments INTEGER DEFAULT 0, shares INTEGER DEFAULT 0,
+  avg_watch_ms INTEGER, skip_rate REAL, duration_s INTEGER,
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS followers (
+  platform TEXT, account TEXT, day TEXT, followers INTEGER, total_views INTEGER,
+  PRIMARY KEY (platform, account, day)
+);
+`);
+for (const col of ["attempts INTEGER DEFAULT 0", "views INTEGER", "likes INTEGER", "review TEXT", "session_id TEXT", "plan TEXT", "comments_n INTEGER"]) {
   try { db.exec(`ALTER TABLE jobs ADD COLUMN ${col}`); } catch {}
 }
 
