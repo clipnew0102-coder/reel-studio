@@ -57,6 +57,8 @@ else
     nss atk at-spi2-atk cups-libs libdrm libxkbcommon libXcomposite libXdamage libXfixes libXrandr \
     mesa-libgbm pango cairo alsa-lib libxshmfence libX11 libXext libXtst gtk3 || true
   PY=python3.11
+  # native npm modules (better-sqlite3) need a C++20 compiler and Python >= 3.8 for node-gyp
+  dnf install -y gcc-toolset-12-gcc-c++ gcc-toolset-12-make || dnf install -y gcc-toolset-13-gcc-c++ gcc-toolset-13-make || true
   if ! command -v ffmpeg >/dev/null; then
     say "Installing ffmpeg (static build)"
     T=$(mktemp -d)
@@ -95,12 +97,19 @@ SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /n
 if [ -f "$SRC_DIR/server/index.js" ] && [ "$SRC_DIR" != "$APP" ]; then
   mkdir -p "$APP"; cp -a "$SRC_DIR/." "$APP/"
 elif [ -d "$APP/.git" ]; then
-  git -C "$APP" pull --ff-only
+  chown -R "$SVC_USER:$SVC_USER" "$APP"
+  sudo -u "$SVC_USER" git -C "$APP" pull --ff-only
 else
   git clone --depth 1 "$REPO_URL" "$APP"
 fi
 chown -R "$SVC_USER:$SVC_USER" "$APP"
-sudo -u "$SVC_USER" bash -c "cd $APP && npm ci --omit=dev --no-audit --no-fund"
+NPM_PRE=""
+if [ "$FAMILY" = rhel ]; then
+  for t in 13 12; do if [ -f /opt/rh/gcc-toolset-$t/enable ]; then NPM_PRE="source /opt/rh/gcc-toolset-$t/enable && "; break; fi; done
+  NPM_PRE="${NPM_PRE}export npm_config_python=$(command -v python3.11) && "
+fi
+echo "$NPM_PRE" > /etc/reel-studio.npmenv
+sudo -u "$SVC_USER" bash -c "${NPM_PRE}cd $APP && npm ci --omit=dev --no-audit --no-fund"
 
 # ---------- voice + captions (Python) ----------
 say "Installing voice (Kokoro) and caption (Whisper) engines"
