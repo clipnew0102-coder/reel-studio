@@ -193,7 +193,7 @@ async function loadHealth() {
     const h = await api("/api/health");
     const names = { ffmpeg: "ffmpeg", python_voice: "Voice + captions (Python)", voice_model: "Kokoro voice model", chrome: "Render browser",
       hyperframes_skills: "HyperFrames skills", claude_key: "Claude API key", zernio_key: "Zernio API key", zernio_accounts: "Zernio accounts" };
-    $("#health").innerHTML = Object.entries(h.checks).map(([k, v]) => `${v ? "✅" : "❌"} ${names[k] || k}`).join("<br>") +
+    $("#health").innerHTML = Object.entries(h.checks).map(([k, v]) => `${v === "checking" ? "⏳" : v ? "✅" : "❌"} ${names[k] || k}${v === "checking" ? " (checking, refresh in a minute)" : ""}`).join("<br>") +
       `<br>💾 Disk free: ${h.disk_free} (used ${h.disk_used})`;
   } catch {}
 }

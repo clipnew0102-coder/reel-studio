@@ -2,7 +2,7 @@
 import express from "express";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { execSync } from "node:child_process";
+import { execSync, exec } from "node:child_process";
 import path from "node:path";
 import { db, DATA_DIR, getSetting, setSetting, getJob, updateJob, createJob, jobDir, log } from "./db.js";
 import { startLoops, currentJob, cancelJob, publishJob } from "./worker.js";
@@ -150,15 +150,26 @@ app.get("/media/:id.mp4", (req, res) => {
   res.sendFile(f);
 });
 // System health: everything the video agent needs on this server.
+// The Python check can take a while on a cold small server, so it runs in the background
+// and its last result is remembered instead of blocking the page.
+let pyOk = null, pyRunning = false;
+function checkPython() {
+  if (pyRunning) return; pyRunning = true;
+  exec(`${path.join(ROOT, "venv", "bin", "python")} -c "import kokoro_onnx, faster_whisper"`, { timeout: 180000 },
+    (err) => { pyOk = !err; pyRunning = false; });
+}
+checkPython();
+const nonEmptyDir = (d) => { try { return fs.readdirSync(d).length > 0; } catch { return false; } };
 app.get("/api/health", (req, res) => {
   const sh = (cmd) => { try { return execSync(cmd, { stdio: ["ignore", "pipe", "ignore"], timeout: 20000 }).toString().trim(); } catch { return ""; } };
+  if (pyOk !== true) checkPython();
   const home = process.env.HOME || "";
   const kok = process.env.KOKORO_DIR || path.join(ROOT, "models", "kokoro");
   const checks = {
     ffmpeg: !!sh("ffmpeg -version | head -1"),
-    python_voice: !!sh(`${path.join(ROOT, "venv", "bin", "python")} -c "import kokoro_onnx, faster_whisper"`),
+    python_voice: pyOk === null ? "checking" : pyOk,
     voice_model: fs.existsSync(path.join(kok, "kokoro-v1.0.onnx")),
-    chrome: !!sh(`ls ${home}/.cache/hyperframes 2>/dev/null; ls ${home}/.cache/puppeteer 2>/dev/null`),
+    chrome: nonEmptyDir(path.join(home, ".cache", "hyperframes")) || nonEmptyDir(path.join(home, ".cache", "puppeteer")),
     hyperframes_skills: fs.existsSync(path.join(home, ".claude", "skills", "hyperframes", "SKILL.md")),
     claude_key: !!getSetting("anthropic_api_key"),
     zernio_key: !!getSetting("zernio_api_key"),
