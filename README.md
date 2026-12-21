@@ -22,7 +22,7 @@ aur **har comment ka reply** deta hai. Ek baar setup karo, phir sab automatic.
 ## Install (fresh Ubuntu 22.04/24.04 VPS, 4–8 GB RAM)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/<OWNER>/reel-studio/main/install.sh | sudo REPO_URL=https://github.com/<OWNER>/reel-studio.git bash
+curl -fsSL https://raw.githubusercontent.com/clipnew0102-coder/reel-studio/main/install.sh | sudo REPO_URL=https://github.com/clipnew0102-coder/reel-studio.git bash
 ```
 
 Installer poochega: domain (optional), SSL ke liye email, dashboard password. Baaki sab khud:

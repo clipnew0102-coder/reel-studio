@@ -4,7 +4,7 @@
 # or, from a clone:  sudo bash install.sh
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-__REPO_URL__}"
+REPO_URL="${REPO_URL:-https://github.com/clipnew0102-coder/reel-studio.git}"
 APP=/opt/reel-studio
 DATA=/var/lib/reel-studio
 SVC_USER=reelstudio
@@ -66,7 +66,7 @@ if [ -f "$SRC_DIR/server/index.js" ] && [ "$SRC_DIR" != "$APP" ]; then
 elif [ -d "$APP/.git" ]; then
   git -C "$APP" pull --ff-only
 else
-  [ "$REPO_URL" != "__REPO_URL__" ] || die "REPO_URL is not set."
+  [ "$REPO_URL" != "https://github.com/clipnew0102-coder/reel-studio.git" ] || die "REPO_URL is not set."
   git clone --depth 1 "$REPO_URL" "$APP"
 fi
 chown -R "$SVC_USER:$SVC_USER" "$APP"
