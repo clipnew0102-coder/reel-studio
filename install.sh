@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reel Studio installer — fresh Ubuntu 22.04 / 24.04 VPS (4–8 GB RAM), run as root:
+# Reel Studio installer — fresh VPS (4–8 GB RAM): Ubuntu 22.04/24.04, Debian 12, or AlmaLinux/Rocky/RHEL 8-9. Run as root:
 #   curl -fsSL <raw-url>/install.sh | sudo bash
 # or, from a clone:  sudo bash install.sh
 set -euo pipefail
@@ -19,8 +19,13 @@ asks() { local v; read -r -s -p "$1" v </dev/tty || true; echo >/dev/tty; printf
 
 [ "$(id -u)" = 0 ] || die "Run as root (sudo)."
 . /etc/os-release
-[[ "$ID" == "ubuntu" || "$ID" == "debian" ]] || die "This installer supports Ubuntu 22.04/24.04 (found $PRETTY_NAME)."
-[ -d /usr/local/cpanel ] && die "cPanel is installed on this server. Please use a fresh Ubuntu VPS without cPanel."
+FAMILY=""
+case " $ID ${ID_LIKE:-} " in
+  *" ubuntu "*|*" debian "*) FAMILY=deb ;;
+  *" rhel "*|*" centos "*|*" fedora "*|*" almalinux "*|*" rocky "*) FAMILY=rhel ;;
+esac
+[ -n "$FAMILY" ] || die "Unsupported OS: $PRETTY_NAME. Use Ubuntu 22.04/24.04 or AlmaLinux/Rocky 8-9."
+if [ -d /usr/local/cpanel ]; then die "cPanel is installed on this server. Please use a fresh VPS without cPanel."; fi
 
 # ---------- questions ----------
 DOMAIN="${DOMAIN:-}"; EMAIL="${EMAIL:-}"; ADMIN_PASSWORD="${ADMIN_PASSWORD:-}"
@@ -34,21 +39,47 @@ while [ ${#ADMIN_PASSWORD} -lt 8 ]; do
 done
 
 # ---------- system packages ----------
-say "Installing system packages"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -y
-apt-get install -y curl git ca-certificates gnupg ffmpeg python3-venv python3-pip build-essential nginx \
-  certbot python3-certbot-nginx ufw fonts-liberation fonts-noto-color-emoji fonts-dejavu-core \
-  libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 \
-  libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libxshmfence1 libx11-xcb1
-apt-get install -y libasound2t64 2>/dev/null || apt-get install -y libasound2
+say "Installing system packages ($PRETTY_NAME)"
+PY=python3
+if [ "$FAMILY" = deb ]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -y
+  apt-get install -y curl git ca-certificates gnupg ffmpeg python3-venv python3-pip build-essential nginx \
+    certbot python3-certbot-nginx ufw fonts-liberation fonts-noto-color-emoji fonts-dejavu-core \
+    libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 \
+    libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libxshmfence1 libx11-xcb1
+  apt-get install -y libasound2t64 2>/dev/null || apt-get install -y libasound2
+else
+  dnf install -y epel-release || true
+  dnf install -y curl git ca-certificates tar xz unzip gcc gcc-c++ make nginx python3.11 python3.11-pip \
+    certbot python3-certbot-nginx policycoreutils-python-utils
+  dnf install -y --skip-broken liberation-fonts dejavu-sans-fonts google-noto-emoji-color-fonts \
+    nss atk at-spi2-atk cups-libs libdrm libxkbcommon libXcomposite libXdamage libXfixes libXrandr \
+    mesa-libgbm pango cairo alsa-lib libxshmfence libX11 libXext libXtst gtk3 || true
+  PY=python3.11
+  if ! command -v ffmpeg >/dev/null; then
+    say "Installing ffmpeg (static build)"
+    T=$(mktemp -d)
+    curl -fL --retry 3 -o "$T/ff.tar.xz" https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz
+    tar -xf "$T/ff.tar.xz" -C "$T"
+    install -m 755 "$T"/ffmpeg-*/bin/ffmpeg "$T"/ffmpeg-*/bin/ffprobe /usr/local/bin/
+    rm -rf "$T"
+  fi
+  ln -sf /usr/local/bin/ffmpeg /usr/bin/ffmpeg 2>/dev/null || true
+  ln -sf /usr/local/bin/ffprobe /usr/bin/ffprobe 2>/dev/null || true
+fi
 
 if ! command -v node >/dev/null || [ "$(node -p 'process.versions.node.split(".")[0]')" -lt 20 ]; then
   say "Installing Node.js 22"
-  curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
-  apt-get install -y nodejs
+  if [ "$FAMILY" = deb ]; then
+    curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+    apt-get install -y nodejs
+  else
+    curl -fsSL https://rpm.nodesource.com/setup_22.x | bash -
+    dnf install -y nodejs
+  fi
 fi
-ok "Node $(node -v), $(ffmpeg -version | head -1 | cut -d' ' -f1-3)"
+ok "Node $(node -v), $(ffmpeg -version | head -1 | cut -d' ' -f1-3), $($PY --version)"
 
 # Rendering needs memory: add swap on small servers.
 if [ "$(swapon --show | wc -l)" -eq 0 ] && [ "$(awk '/MemTotal/{print int($2/1048576)}' /proc/meminfo)" -lt 12 ]; then
@@ -73,7 +104,7 @@ sudo -u "$SVC_USER" bash -c "cd $APP && npm ci --omit=dev --no-audit --no-fund"
 
 # ---------- voice + captions (Python) ----------
 say "Installing voice (Kokoro) and caption (Whisper) engines"
-sudo -u "$SVC_USER" bash -c "cd $APP && python3 -m venv venv && venv/bin/pip install -q --upgrade pip && \
+sudo -u "$SVC_USER" bash -c "cd $APP && $PY -m venv venv && venv/bin/pip install -q --upgrade pip && \
   venv/bin/pip install -q kokoro-onnx soundfile numpy faster-whisper"
 mkdir -p "$APP/models/kokoro"
 for f in kokoro-v1.0.onnx voices-v1.0.bin; do
@@ -134,25 +165,36 @@ install -m 755 "$APP/scripts/update.sh" /usr/local/bin/reel-studio-update
 # ---------- web (nginx + SSL) ----------
 say "Setting up the website"
 SERVER_NAME="${DOMAIN:-_}"
-cat > /etc/nginx/sites-available/reel-studio <<EOF
-server {
-  listen 80;
-  server_name $SERVER_NAME;
+NGX_SITE='server {
+  listen 80 default_server;
+  server_name '"$SERVER_NAME"';
   client_max_body_size 50m;
   location / {
-    proxy_pass http://127.0.0.1:$PORT;
-    proxy_set_header Host \$host;
-    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto \$scheme;
+    proxy_pass http://127.0.0.1:'"$PORT"';
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
     proxy_read_timeout 300s;
   }
-}
-EOF
-ln -sfn /etc/nginx/sites-available/reel-studio /etc/nginx/sites-enabled/reel-studio
-rm -f /etc/nginx/sites-enabled/default
-nginx -t && systemctl reload nginx
+}'
+if [ "$FAMILY" = deb ]; then
+  echo "$NGX_SITE" > /etc/nginx/sites-available/reel-studio
+  ln -sfn /etc/nginx/sites-available/reel-studio /etc/nginx/sites-enabled/reel-studio
+  rm -f /etc/nginx/sites-enabled/default
+else
+  echo "$NGX_SITE" > /etc/nginx/conf.d/reel-studio.conf
+  # the stock server block in nginx.conf also claims default_server on port 80
+  sed -i -E 's/listen(\s+)80 default_server;/listen\180;/; s/listen(\s+)\[::\]:80 default_server;/listen\1[::]:80;/' /etc/nginx/nginx.conf
+  if command -v getenforce >/dev/null && [ "$(getenforce)" != Disabled ]; then setsebool -P httpd_can_network_connect 1 || true; fi
+fi
+systemctl enable nginx >/dev/null 2>&1 || true
+nginx -t && (systemctl reload nginx 2>/dev/null || systemctl restart nginx)
 
-ufw allow OpenSSH >/dev/null; ufw allow 'Nginx Full' >/dev/null; ufw --force enable >/dev/null
+if [ "$FAMILY" = deb ]; then
+  ufw allow OpenSSH >/dev/null; ufw allow 'Nginx Full' >/dev/null; ufw --force enable >/dev/null
+elif systemctl is-active --quiet firewalld; then
+  firewall-cmd --permanent --add-service=ssh --add-service=http --add-service=https >/dev/null; firewall-cmd --reload >/dev/null
+fi
 
 URL="http://$(curl -fsS https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}')"
 if [ -n "$DOMAIN" ]; then
