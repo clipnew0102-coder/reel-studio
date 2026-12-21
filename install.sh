@@ -66,7 +66,6 @@ if [ -f "$SRC_DIR/server/index.js" ] && [ "$SRC_DIR" != "$APP" ]; then
 elif [ -d "$APP/.git" ]; then
   git -C "$APP" pull --ff-only
 else
-  [ "$REPO_URL" != "https://github.com/clipnew0102-coder/reel-studio.git" ] || die "REPO_URL is not set."
   git clone --depth 1 "$REPO_URL" "$APP"
 fi
 chown -R "$SVC_USER:$SVC_USER" "$APP"
