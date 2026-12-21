@@ -7,7 +7,10 @@ import path from "node:path";
 import { db, DATA_DIR, getSetting, setSetting, getJob, updateJob, createJob, jobDir, log } from "./db.js";
 import { startLoops, currentJob, cancelJob, publishJob } from "./worker.js";
 import { runComments } from "./comments.js";
-import { votesFor } from "./agent.js";
+import { votesFor, makeThumb } from "./agent.js";
+import { insights, preview } from "./brain.js";
+import { syncAnalytics } from "./analytics.js";
+import os from "node:os";
 import { authUrl, exchangeCode } from "./publish/youtube.js";
 import { zonedToUtc } from "./time.js";
 
@@ -69,7 +72,11 @@ const PLAIN_KEYS = ["model", "effort", "max_budget_usd", "comment_model", "timez
 function jobView(j) {
   let meta = null; try { meta = JSON.parse(j.meta || "null"); } catch {}
   let pub = null; try { pub = JSON.parse(j.publish_result || "null"); } catch {}
-  return { ...j, meta, publish_result: pub, has_video: fs.existsSync(path.join(jobDir(j.id), "video.mp4")),
+  let plan = null; try { plan = JSON.parse(j.plan || "null"); } catch {}
+  const has_video = fs.existsSync(path.join(jobDir(j.id), "video.mp4"));
+  const post = db.prepare("SELECT thumb, url FROM posts WHERE job_id=? ORDER BY platform='youtube' DESC LIMIT 1").get(j.id);
+  return { ...j, meta, plan, publish_result: pub, has_video,
+    thumb: has_video ? `/media/${j.id}.jpg` : post?.thumb || null, post_url: post?.url || null,
     votes: meta?.choices ? votesFor(j.id) : null };
 }
 
@@ -139,9 +146,150 @@ app.post("/api/jobs/:id/:action", async (req, res) => {
 });
 app.get("/api/jobs/:id/log", (req, res) => {
   const f = path.join(jobDir(req.params.id), "agent.log");
-  if (!fs.existsSync(f)) return res.type("text").send("");
-  const s = fs.readFileSync(f, "utf8");
-  res.type("text").send(s.slice(-20000));
+  if (!fs.existsSync(f)) return res.set("X-Log-Size", "0").type("text").send("");
+  const buf = fs.readFileSync(f);
+  const from = Math.min(Number(req.query.from) || 0, buf.length);
+  const start = req.query.from != null ? from : Math.max(0, buf.length - 60000);
+  res.set("X-Log-Size", String(buf.length)).type("text").send(buf.subarray(start).toString("utf8"));
+});
+
+// Live progress of a job: the step it is on (read from its log), render %, chosen topic, plan.
+const STAGES = [
+  ["plan", "🧠 Plan + topic", 0, null],
+  ["script", "✍️ Script", 6, /SCRIPT\.txt/],
+  ["voice", "🎙️ Voice", 12, /tts\.py/],
+  ["captions", "💬 Captions", 16, /align\.py|build_caps/],
+  ["scenes", "🎬 Scenes (3D)", 22, /compositions\/|assets\/\S+\.js|story\.html/],
+  ["music", "🎵 Music + SFX", 45, /gen_audio/],
+  ["check", "🔍 Check", 50, /\bhf check/],
+  ["look", "👀 Looking at frames", 55, /snap\.sh/],
+  ["render", "🎞️ Render", 62, /\bhf render/],
+  ["finish", "📦 Compress", 92, /finish\.sh/],
+  ["review", "🧐 Quality review", 95, /^\S+ REVIEW/],
+];
+function jobProgress(id) {
+  const dir = jobDir(id), j = getJob(id);
+  if (!j) return null;
+  const logF = path.join(dir, "agent.log");
+  const log = fs.existsSync(logF) ? fs.readFileSync(logF, "utf8") : "";
+  const lines = log.split("\n").filter(Boolean);
+  let stage = 0;
+  for (const l of lines) {
+    if (!/🔧|REVIEW/.test(l)) continue;
+    STAGES.forEach(([, , , re], i) => { if (re && re.test(l) && i > stage) stage = i; });
+  }
+  let pct = STAGES[stage][2], render = null;
+  const rj = path.join(dir, "render.json");
+  if (fs.existsSync(rj) && stage === 8) {
+    try {
+      render = JSON.parse(fs.readFileSync(rj, "utf8"));
+      const frac = render.total ? render.done / render.total : (render.pct || 0) / 100;
+      pct = Math.round(62 + 30 * Math.min(1, frac));
+      const secs = render.t - render.started;
+      render.fps = secs > 5 && render.done ? +(render.done / secs).toFixed(2) : null;
+      render.eta_s = render.fps ? Math.round((render.total - render.done) / render.fps) : null;
+    } catch {}
+  }
+  if (["review", "approved", "scheduled", "published", "ready_manual"].includes(j.status)) { stage = STAGES.length; pct = 100; }
+  let idea = null; try { idea = JSON.parse(fs.readFileSync(path.join(dir, "project", "output", "idea.json"), "utf8")); } catch {}
+  let plan = null; try { plan = JSON.parse(j.plan || "null"); } catch {}
+  const first = lines[0]?.match(/^\[(\d\d:\d\d:\d\d)\]/)?.[1];
+  return {
+    id, status: j.status, stage, stages: STAGES.map(([k, label]) => ({ k, label })), pct, render, idea, plan,
+    started: j.updated_at, first_log: first || null, cost: j.cost_usd, tail: lines.slice(-8),
+    steps: lines.filter((l) => l.includes("🔧")).length,
+  };
+}
+app.get("/api/jobs/:id/progress", (req, res) => {
+  const p = jobProgress(Number(req.params.id));
+  p ? res.json(p) : res.status(404).json({ error: "not found" });
+});
+
+// Stats for the graphs + what the brain will do next.
+app.get("/api/stats", (req, res) => {
+  const ins = insights();
+  const jobs = db.prepare("SELECT id, series, format, meta, views, likes, comments_n, status FROM jobs WHERE meta IS NOT NULL ORDER BY id DESC LIMIT 200").all()
+    .map((j) => { let m = {}; try { m = JSON.parse(j.meta); } catch {} return { id: j.id, series: j.series, format: j.format, status: j.status,
+      title: m.title, topic: m.topic, views: j.views, likes: j.likes, comments: j.comments_n, votes: m.choices ? votesFor(j.id) : null }; });
+  res.json({ ...ins, jobs, next: preview() });
+});
+app.post("/api/analytics/sync", async (req, res) => {
+  try { res.json({ updated: await syncAnalytics() }); } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// Comments grouped by video.
+app.get("/api/comments", (req, res) => {
+  const rows = db.prepare("SELECT * FROM comments_done ORDER BY created_at DESC LIMIT 1500").all();
+  const groups = new Map();
+  for (const c of rows) {
+    const k = c.job_id || 0;
+    if (!groups.has(k)) groups.set(k, { job_id: c.job_id, comments: [], replied: 0, removed: 0, votes: { A: 0, B: 0 }, latest: c.created_at });
+    const g = groups.get(k);
+    if (g.comments.length < 100) g.comments.push(c);
+    if (c.action === "reply") g.replied++;
+    if (c.action === "remove") g.removed++;
+    if (c.vote === "A" || c.vote === "B") g.votes[c.vote]++;
+  }
+  const out = [...groups.values()].map((g) => {
+    const j = g.job_id ? getJob(g.job_id) : null;
+    let m = {}; try { m = JSON.parse(j?.meta || "{}"); } catch {}
+    const v = j ? jobView(j) : null;
+    return { ...g, title: m.title || (g.job_id ? `#${g.job_id}` : "Other posts"), series: j?.series || "", thumb: v?.thumb || null, url: v?.post_url || null };
+  });
+  res.json(out);
+});
+
+// Server hardware: CPU, RAM, disk, load — sampled every 15 s, last 2 hours kept.
+let cpuPrev = os.cpus().map((c) => c.times);
+const sysHist = [];
+function sampleSys() {
+  const now = os.cpus().map((c) => c.times);
+  let idle = 0, total = 0;
+  now.forEach((t, i) => {
+    const p = cpuPrev[i] || t;
+    const d = (k) => t[k] - p[k];
+    const tot = d("user") + d("nice") + d("sys") + d("idle") + d("irq");
+    total += tot; idle += d("idle");
+  });
+  cpuPrev = now;
+  const mi = {};
+  try { for (const l of fs.readFileSync("/proc/meminfo", "utf8").split("\n")) { const [k, v] = l.split(":"); if (v) mi[k] = parseInt(v) * 1024; } } catch {}
+  const memTotal = mi.MemTotal || os.totalmem(), memAvail = mi.MemAvailable || os.freemem();
+  sysHist.push({ t: Date.now(), cpu: total ? Math.round(100 * (1 - idle / total)) : 0, mem: Math.round(100 * (1 - memAvail / memTotal)),
+    swap: mi.SwapTotal ? Math.round(100 * (1 - (mi.SwapFree || 0) / mi.SwapTotal)) : 0, load: +os.loadavg()[0].toFixed(2) });
+  while (sysHist.length > 480) sysHist.shift();
+}
+setInterval(sampleSys, 15000); setTimeout(sampleSys, 1000);
+app.get("/api/system", (req, res) => {
+  const mi = {};
+  try { for (const l of fs.readFileSync("/proc/meminfo", "utf8").split("\n")) { const [k, v] = l.split(":"); if (v) mi[k] = parseInt(v) * 1024; } } catch {}
+  let disk = {};
+  try { const st = fs.statfsSync(DATA_DIR); disk = { total: st.blocks * st.bsize, free: st.bavail * st.bsize }; } catch {}
+  const cpus = os.cpus();
+  const last = sysHist.slice(-20);
+  const running = currentJob();
+  const prog = running ? jobProgress(running) : null;
+  const advice = [];
+  const avgCpu = last.length ? last.reduce((a, b) => a + b.cpu, 0) / last.length : 0;
+  const memAvail = mi.MemAvailable || os.freemem(), memTotal = mi.MemTotal || os.totalmem();
+  if (running && avgCpu > 85) advice.push(`CPU is ${Math.round(avgCpu)}% busy while making a video: more CPU cores = faster renders.`);
+  if (prog?.render?.fps && prog.render.fps < 0.6) advice.push(`Render speed ${prog.render.fps} frames/s (a 40 s reel needs ~${Math.round(1200 / prog.render.fps / 60)} min). 4+ cores would roughly halve it.`);
+  if (memAvail < 350e6) advice.push("RAM is almost full: upgrade to 4 GB (renders and voice can crash).");
+  if (mi.SwapTotal && (mi.SwapTotal - (mi.SwapFree || 0)) > 600e6) advice.push("A lot of swap is used: the server is short of RAM, upgrade to 4 GB.");
+  if (disk.free && disk.free < 8e9) advice.push("Disk space is low: lower 'Purani videos kitne din rakhe' or add disk.");
+  if (!advice.length) advice.push(running ? "Hardware is keeping up fine." : "Server is idle and healthy.");
+  res.json({
+    cpu: { model: cpus[0]?.model || "?", cores: cpus.length, load: os.loadavg().map((x) => +x.toFixed(2)) },
+    mem: { total: memTotal, available: memAvail, swap_total: mi.SwapTotal || 0, swap_free: mi.SwapFree || 0 },
+    disk, uptime_s: os.uptime(), os: `${os.type()} ${os.release()}`, hostname: os.hostname(),
+    history: sysHist, running, render: prog?.render || null, advice,
+  });
+});
+app.get("/media/:id.jpg", (req, res) => {
+  const id = Number(req.params.id), t = path.join(jobDir(id), "thumb.jpg");
+  if (!fs.existsSync(t) && fs.existsSync(path.join(jobDir(id), "video.mp4"))) makeThumb(id);
+  if (!fs.existsSync(t)) return res.status(404).end();
+  res.set("Cache-Control", "max-age=3600").sendFile(t);
 });
 app.get("/media/:id.mp4", (req, res) => {
   const f = path.join(jobDir(Number(req.params.id)), "video.mp4");
