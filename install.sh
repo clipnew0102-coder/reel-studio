@@ -58,7 +58,8 @@ else
     mesa-libgbm pango cairo alsa-lib libxshmfence libX11 libXext libXtst gtk3 || true
   PY=python3.11
   # native npm modules (better-sqlite3) need a C++20 compiler and Python >= 3.8 for node-gyp
-  dnf install -y gcc-toolset-12-gcc-c++ gcc-toolset-12-make || dnf install -y gcc-toolset-13-gcc-c++ gcc-toolset-13-make || true
+  # The OS compiler (gcc 8) is too old for C++20: add a newer one alongside it.
+  for t in 13 12 14; do dnf install -y gcc-toolset-$t-gcc-c++ && [ -x /opt/rh/gcc-toolset-$t/root/usr/bin/g++ ] && break; done
   if ! command -v ffmpeg >/dev/null; then
     say "Installing ffmpeg (static build)"
     T=$(mktemp -d)
@@ -105,7 +106,10 @@ fi
 chown -R "$SVC_USER:$SVC_USER" "$APP"
 NPM_PRE=""
 if [ "$FAMILY" = rhel ]; then
-  for t in 13 12; do if [ -f /opt/rh/gcc-toolset-$t/enable ]; then NPM_PRE="source /opt/rh/gcc-toolset-$t/enable && "; break; fi; done
+  GT=""
+  for t in 14 13 12; do if [ -x /opt/rh/gcc-toolset-$t/root/usr/bin/g++ ]; then GT=/opt/rh/gcc-toolset-$t/root/usr/bin; break; fi; done
+  [ -n "$GT" ] || die "Could not install a newer C++ compiler (gcc-toolset). Run: dnf install -y gcc-toolset-13-gcc-c++ and send the output"
+  NPM_PRE="export PATH=$GT:\$PATH CC=$GT/gcc CXX=$GT/g++ && "
   NPM_PRE="${NPM_PRE}export npm_config_python=$(command -v python3.11) && "
 fi
 echo "$NPM_PRE" > /etc/reel-studio.npmenv
