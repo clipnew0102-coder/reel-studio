@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { getSetting } from "./db.js";
+import { recordCall } from "./spend.js";
 
 const SCHEMA = {
   type: "object",
@@ -23,7 +24,7 @@ function duration(file) {
   return Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]).toString()) || 0;
 }
 
-export async function reviewVideo(file, meta, script) {
+export async function reviewVideo(file, meta, script, jobId = null) {
   const dur = duration(file);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rs-review-"));
   const times = [0.4, ...Array.from({ length: 8 }, (_, i) => ((i + 1) * dur) / 9.5), Math.max(0, dur - 1.2)];
@@ -58,5 +59,6 @@ export async function reviewVideo(file, meta, script) {
     output_config: { effort: "medium", format: jsonSchemaOutputFormat(SCHEMA) },
     messages: [{ role: "user", content }],
   });
+  recordCall({ job_id: jobId, kind: "review", model: msg.model, usage: msg.usage, note: "quality review" });
   return msg.parsed_output || { pass: true, score: 0, issues: ["review unavailable"] };
 }

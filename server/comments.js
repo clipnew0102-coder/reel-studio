@@ -5,6 +5,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { jsonSchemaOutputFormat } from "@anthropic-ai/sdk/helpers/json-schema";
 import { db, getSetting, bool, log } from "./db.js";
+import { recordCall } from "./spend.js";
 import { zapi } from "./publish/zernio.js";
 import { channelComments, replyComment, rejectComment, videoTitle } from "./publish/youtube.js";
 
@@ -65,6 +66,7 @@ async function decide(client, series, platform, caption, answered, fresh) {
         `New comments (JSON):\n${JSON.stringify(fresh.map((c) => ({ id: c.id, author: c.author, text: (c.text || "").slice(0, 500) })))}`,
     }],
   });
+  recordCall({ kind: "comments", model: msg.model, usage: msg.usage, note: `${series} ${platform}: ${fresh.length} comments` });
   if (msg.stop_reason === "refusal" || !msg.parsed_output) return null;
   return msg.parsed_output.items;
 }

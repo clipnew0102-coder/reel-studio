@@ -6,6 +6,7 @@ import { db, getSetting, bool, updateJob, jobDir, log } from "./db.js";
 import { reviewVideo } from "./review.js";
 import { performanceNotes } from "./analytics.js";
 import { dreamtownPlan, votesFor } from "./brain.js";
+import { recordCall, recordRunTotal, jobSpent } from "./spend.js";
 import { execFileSync } from "node:child_process";
 export { votesFor };
 
@@ -71,39 +72,63 @@ export async function runJob(job, abortController) {
   write(`START ${template} — ${instruction || job.topic}`);
   for (const r of reasons) write(`🧠 ${r}`);
 
-  const budget = Number(getSetting("max_budget_usd")) || 8;
-  let total = 0;
-  let run = await agentRun({ prompt, proj, dir, playbook, abortController, write, budget });
-  total += run.cost;
-  updateJob(job.id, { cost_usd: total, session_id: run.sessionId || null });
-
+  // Hard budget for the whole job (all runs, retries, review). Never more than this.
+  const budget = Number(getSetting("max_budget_usd")) || 2;
+  const spent0 = jobSpent(job.id);
+  const left = () => budget - jobSpent(job.id);
   const final = path.join(proj, "output", "final.mp4");
   const metaFile = path.join(proj, "output", "meta.json");
   const failed = path.join(proj, "output", "FAILED.txt");
   const done = () => fs.existsSync(final) && fs.statSync(final).size > 100000 && fs.existsSync(metaFile);
+  let runNo = db.prepare("SELECT COALESCE(MAX(run),0) r FROM spend WHERE job_id=?").get(job.id).r;
+  const call = (o) => agentRun({ proj, dir, playbook, abortController, write, jobId: job.id, run: ++runNo, ...o });
+  write(`💰 Budget $${budget.toFixed(2)} for this video${spent0 ? ` ($${spent0.toFixed(2)} already used by an earlier try)` : ""}`);
+  if (left() < 0.4) {
+    out.end();
+    return { ok: false, error: `Budget used up ($${jobSpent(job.id).toFixed(2)} of $${budget}). Raise "Max kharcha per video" or make a new video.`, cost: jobSpent(job.id), budget: true };
+  }
 
-  // Quality gate: up to two fix rounds while budget remains.
+  // Phase 1 (build): ~72% of what is left, so there is always money to finish.
+  const buildCap = +(left() * 0.72).toFixed(2);
+  write(`💰 Build phase limit $${buildCap.toFixed(2)}, $${(left() - buildCap).toFixed(2)} kept for finishing`);
+  let run = await call({ kind: "build", budget: buildCap,
+    prompt: prompt + `\n\n## Budget\nThis whole video must cost at most $${budget.toFixed(2)} in API usage. You have about $${buildCap.toFixed(2)} for building; ` +
+      `after that you are stopped and asked to finish with what exists. Work economically (see the playbook's Budget rules).` });
+  updateJob(job.id, { cost_usd: jobSpent(job.id), session_id: run.sessionId || null });
+
+  // Phase 2 (finish): the build ran out of money before a final video, so finish with what exists, cheaply.
+  if (!done() && !abortController.signal.aborted && run.sessionId && /budget/i.test(run.result) && left() >= 0.15) {
+    const cap = +(left() - 0.03).toFixed(2);
+    write(`💰 Build limit reached. Finishing with what exists (limit $${cap.toFixed(2)})`);
+    run = await call({ kind: "finish", budget: cap, resume: run.sessionId, effort: "low",
+      prompt: `STOP building: the money for building is used up. Finish NOW with what exists, spending as little as possible: ` +
+        `if SCRIPT/voice/captions are missing, make the simplest version; run hf check and fix only blocking errors; ` +
+        `no new snapshots unless a render failed; hf render -o renders/full.mp4; finish.sh renders/full.mp4 output/final.mp4; write output/meta.json. ` +
+        `If a video truly cannot be finished, write output/FAILED.txt.` });
+    updateJob(job.id, { cost_usd: jobSpent(job.id) });
+  }
+
+  // Quality gate: only while the budget allows a review (~$0.15) and a fix (~$0.6).
   let review = null;
   for (let round = 1; round <= 2 && done() && bool("quality_review") && !abortController.signal.aborted; round++) {
+    if (left() < 0.25) { write(`💰 Skipping quality review: only $${left().toFixed(2)} left`); break; }
     try {
       const meta = JSON.parse(fs.readFileSync(metaFile, "utf8"));
       const script = fs.existsSync(path.join(proj, "SCRIPT.txt")) ? fs.readFileSync(path.join(proj, "SCRIPT.txt"), "utf8") : "";
-      review = await reviewVideo(final, meta, script);
+      review = await reviewVideo(final, meta, script, job.id);
       write(`REVIEW ${round}: ${review.pass ? "PASS" : "FAIL"} ${review.score}/10 ${review.issues.join(" | ")}`);
-      updateJob(job.id, { review: JSON.stringify(review) });
+      updateJob(job.id, { review: JSON.stringify(review), cost_usd: jobSpent(job.id) });
       if (review.pass) break;
-      const left = budget - total;
-      if (left < 1.5 || !run.sessionId) { write("No budget left for fixes; keeping the video."); break; }
-      run = await agentRun({
+      if (left() < 0.6 || !run.sessionId) { write(`💰 Only $${left().toFixed(2)} left: keeping the video without fixes.`); break; }
+      run = await call({ kind: "fix", budget: +(left() - 0.05).toFixed(2), resume: run.sessionId,
         prompt: `A strict reviewer watched output/final.mp4 and found these problems:\n- ${review.issues.join("\n- ")}\n\n` +
-          `Fix every one of them in the project, run hf check, look at snapshots of the fixed moments, re-render, ` +
-          `run finish.sh again to overwrite output/final.mp4, and update output/meta.json if the text needs it.`,
-        proj, dir, playbook, abortController, write, budget: left, resume: run.sessionId,
-      });
-      total += run.cost;
-      updateJob(job.id, { cost_usd: total });
+          `Fix them in the project (most important first; budget left is about $${(left() - 0.05).toFixed(2)}), run hf check, ` +
+          `re-render, run finish.sh again to overwrite output/final.mp4, and update output/meta.json if the text needs it.` });
+      updateJob(job.id, { cost_usd: jobSpent(job.id) });
     } catch (e) { write(`Review error: ${e.message}`); break; }
   }
+  const total = jobSpent(job.id);
+  write(`💰 Total cost of this video: $${total.toFixed(2)} of $${budget.toFixed(2)} budget`);
   out.end();
 
   if (done()) {
@@ -112,20 +137,25 @@ export async function runJob(job, abortController) {
     makeThumb(job.id);
     return { ok: true, meta, cost: total, review };
   }
-  const reason = fs.existsSync(failed) ? fs.readFileSync(failed, "utf8") : `Agent ended without a video (${run.result.slice(0, 300)})`;
+  const overBudget = /budget/i.test(run.result);
+  const reason = fs.existsSync(failed) ? fs.readFileSync(failed, "utf8")
+    : overBudget ? `Budget of $${budget} ran out before the video was finished ($${total.toFixed(2)} spent)`
+    : `Agent ended without a video (${run.result.slice(0, 300)})`;
   log("job", `#${job.id} failed: ${reason}`);
-  return { ok: false, error: reason, cost: total };
+  return { ok: false, error: reason, cost: total, budget: overBudget };
 }
 
-async function agentRun({ prompt, proj, dir, playbook, abortController, write, budget, resume }) {
-  let cost = 0, result = "", sessionId = resume || null;
+async function agentRun({ prompt, proj, dir, playbook, abortController, write, budget, resume, jobId, run, kind, effort }) {
+  let cost = 0, result = "", sessionId = resume || null, step = 0;
+  const model = getSetting("model") || "claude-opus-5-5";
+  const seen = new Set();
   const q = query({
     prompt,
     options: {
       cwd: proj,
       resume: resume || undefined,
-      model: getSetting("model") || "claude-opus-5-5",
-      effort: getSetting("effort") || "high",
+      model,
+      effort: effort || getSetting("effort") || "medium",
       maxBudgetUsd: budget,
       maxTurns: 400,
       abortController,
@@ -151,6 +181,13 @@ async function agentRun({ prompt, proj, dir, playbook, abortController, write, b
   for await (const msg of q) {
     if (msg.session_id) sessionId = msg.session_id;
     if (msg.type === "assistant") {
+      // One API call can arrive as several messages with the same id: record its usage once.
+      const mid = msg.message?.id;
+      if (mid && !seen.has(mid) && msg.message.usage) {
+        seen.add(mid);
+        const tools = (msg.message.content || []).filter((b) => b.type === "tool_use").map((b) => b.name).join(",");
+        recordCall({ job_id: jobId, kind, run, step: ++step, model: msg.message.model || model, usage: msg.message.usage, note: tools || "text" });
+      }
       for (const b of msg.message.content || []) {
         if (b.type === "text" && b.text.trim()) write(`🤖 ${b.text.trim().slice(0, 600)}`);
         if (b.type === "tool_use") {
@@ -170,6 +207,7 @@ async function agentRun({ prompt, proj, dir, playbook, abortController, write, b
       cost = msg.total_cost_usd || 0;
       result = msg.subtype === "success" ? (msg.result || "") : msg.subtype;
       write(`RESULT ${msg.subtype} cost $${cost.toFixed(2)} turns ${msg.num_turns}`);
+      recordRunTotal({ job_id: jobId, kind, run, model, cost, turns: msg.num_turns, subtype: msg.subtype });
     }
   }
   return { cost, result, sessionId };

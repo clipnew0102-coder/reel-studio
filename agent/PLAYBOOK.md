@@ -81,6 +81,18 @@ render contract. The template already follows it – keep its structure.
 `choices` only for A/B cliffhanger reels (else `null`). `part` / `continues` (the earlier topic
 name) only for follow-up parts.
 
+## Budget rules (the money limit is hard)
+
+The task says how many dollars this video may cost. Every turn costs money (the whole conversation is
+re-read each turn), so:
+- Reuse the template: change only what the new story needs. Use small `Edit`s, not full rewrites of
+  big files, and do not re-read a big file you already read.
+- Batch work: several shell commands in one Bash call; write a whole scene list in one edit.
+- At most 2 snapshot rounds (one before render, one strip of the final file). Render once; re-render
+  only for a real error.
+- No exploring, no long explanations, no repeated `hf check` without a change in between.
+- If you are told the build money is used up, stop improving and finish with what exists.
+
 ## Hard rules
 
 - English on screen and in the voice. No real brands, logos, celebrities or real people.

@@ -9,6 +9,7 @@ import { startLoops, currentJob, cancelJob, publishJob } from "./worker.js";
 import { runComments } from "./comments.js";
 import { votesFor, makeThumb } from "./agent.js";
 import { insights, preview } from "./brain.js";
+import { finance, jobSteps, jobSpent } from "./spend.js";
 import { syncAnalytics } from "./analytics.js";
 import os from "node:os";
 import { authUrl, exchangeCode } from "./publish/youtube.js";
@@ -86,7 +87,7 @@ app.get("/api/state", (req, res) => {
   for (const k of SECRET_KEYS) { const v = getSetting(k); settings[k] = v ? `••••${v.slice(-4)}` : ""; }
   settings.youtube_connected = getSetting("google_refresh_key") ? (getSetting("youtube_channel_title") || "yes") : "";
   const jobs = db.prepare("SELECT * FROM jobs ORDER BY id DESC LIMIT 100").all().map(jobView);
-  const spend = db.prepare("SELECT COALESCE(SUM(cost_usd),0) s FROM jobs WHERE created_at >= datetime('now','-30 days')").get().s;
+  const spend = finance().tiles.d30;
   res.json({
     jobs, current: currentJob(), settings, spend_30d: spend,
     activity: db.prepare("SELECT * FROM activity ORDER BY id DESC LIMIT 60").all(),
@@ -204,6 +205,10 @@ app.get("/api/jobs/:id/progress", (req, res) => {
   const p = jobProgress(Number(req.params.id));
   p ? res.json(p) : res.status(404).json({ error: "not found" });
 });
+
+// Finance: every run, step and token.
+app.get("/api/finance", (req, res) => res.json({ ...finance(), budget: Number(getSetting("max_budget_usd")) || 2, model: getSetting("model") }));
+app.get("/api/finance/job/:id", (req, res) => res.json(jobSteps(Number(req.params.id))));
 
 // Stats for the graphs + what the brain will do next.
 app.get("/api/stats", (req, res) => {

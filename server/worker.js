@@ -22,7 +22,7 @@ function failOrRetry(id, error) {
   const j = getJob(id);
   const attempts = (j.attempts || 0) + 1;
   const max = Number(getSetting("max_attempts")) || 2;
-  const fatal = /invalid api key|credit balance|authentication/i.test(error);
+  const fatal = /invalid api key|credit balance|authentication|budget/i.test(error);
   if (attempts < max && !fatal && j.status !== "rejected") {
     updateJob(id, { status: "queued", attempts, error: `Retry ${attempts}: ${error}`.slice(0, 1000) });
     log("job", `#${id} failed, trying again (${attempts}/${max - 1}): ${error.slice(0, 200)}`);

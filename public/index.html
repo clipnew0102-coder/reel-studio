@@ -24,6 +24,9 @@
       <a href="#new" data-tab="new">+ New</a>
       <a href="#schedule" data-tab="schedule">Schedule</a>
       <a href="#comments" data-tab="comments">Comments</a>
+      <a href="#stats" data-tab="stats">📊 Stats</a>
+      <a href="#finance" data-tab="finance">💰 Finance</a>
+      <a href="#server" data-tab="server">🖥 Server</a>
       <a href="#settings" data-tab="settings">Settings</a>
     </nav>
     <button class="ghost small" id="logout">Logout</button>
@@ -83,8 +86,42 @@
           </div>
         </div>
         <p class="hint">ON hone par har <b id="cInt">10</b> minute mein YouTube aur Instagram ke naye comments ka khud reply hota hai, aur sirf saaf spam hide hota hai. Koi permission nahi maangega.</p>
-        <table class="list" id="commentsTable"></table>
+        <div id="commentGroups"></div>
       </div>
+    </section>
+
+    <section id="tab-stats" class="tab">
+      <div class="row between"><h2>📊 Channel stats</h2><button class="ghost small" id="syncStats">↻ Abhi update karo</button></div>
+      <div id="tiles" class="tiles"></div>
+      <div class="card" id="brainCard"></div>
+      <div class="grid2">
+        <div class="card"><h3>👥 Followers / subscribers</h3><div id="chFollowers"></div></div>
+        <div class="card"><h3>📈 Channel comparison</h3><div id="chSeries"></div></div>
+        <div class="card"><h3>👁 Sabse zyada views (videos)</h3><div id="chViews"></div></div>
+        <div class="card"><h3>💬 Sabse zyada comments</h3><div id="chComments"></div></div>
+        <div class="card"><h3>🎭 Format: A/B story vs Emotional</h3><div id="chFormat"></div></div>
+        <div class="card"><h3>🕒 Kis time post karna behtar hai</h3><div id="chHours"></div></div>
+      </div>
+      <div class="card"><h3>🧩 Topics / stories — kis pe zyada kaam ho raha hai aur kya chal raha hai</h3><table class="list" id="topicTable"></table></div>
+    </section>
+
+    <section id="tab-finance" class="tab">
+      <h2>💰 Finance — Claude ka har kharcha</h2>
+      <div id="finTiles" class="tiles"></div>
+      <div class="card" id="finBudget"></div>
+      <div class="grid2">
+        <div class="card"><h3>📅 Roz ka kharcha (30 din)</h3><div id="finDaily"></div></div>
+        <div class="card"><h3>🧾 Kis cheez pe kharcha</h3><div id="finKind"></div></div>
+      </div>
+      <div class="card"><h3>🎬 Har video ka kharcha (runs, tokens, steps)</h3><div class="small hint">Row pe tap karo: har step aur uske tokens dikhenge. ❌ = fail video, paisa zaya.</div><table class="list" id="finJobs"></table></div>
+    </section>
+
+    <section id="tab-server" class="tab">
+      <h2>🖥 Server (VPS)</h2>
+      <div id="sysTiles" class="tiles"></div>
+      <div class="card"><h3>💡 Hardware advice</h3><div id="sysAdvice"></div></div>
+      <div class="card"><h3>CPU + RAM (last 2 hours)</h3><div id="sysChart"></div></div>
+      <div class="card small" id="sysInfo"></div>
     </section>
 
     <section id="tab-settings" class="tab">
@@ -163,7 +200,7 @@
   </main>
 </div>
 
-<dialog id="logDlg"><pre id="logPre"></pre><form method="dialog"><button>Close</button></form></dialog>
+<dialog id="logDlg"><div class="row between"><b id="logTitle">Log</b><span class="small" id="logLive"></span></div><pre id="logPre"></pre><form method="dialog"><button>Close</button></form></dialog>
 <script src="app.js"></script>
 </body>
 </html>

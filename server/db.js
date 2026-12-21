@@ -59,8 +59,8 @@ for (const col of ["attempts INTEGER DEFAULT 0", "views INTEGER", "likes INTEGER
 
 const DEFAULTS = {
   model: "claude-opus-5-5",
-  effort: "high",
-  max_budget_usd: "8",
+  effort: "medium",
+  max_budget_usd: "2",
   comment_model: "claude-opus-5-5",
   timezone: "Asia/Karachi",
   auto_publish: "0",            // 1 = publish without waiting for Approve

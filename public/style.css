@@ -43,3 +43,22 @@ dialog pre { max-height:70vh; overflow:auto; white-space:pre-wrap; font-size:12p
 details { margin:8px 0; } summary { cursor:pointer; color:var(--blue); }
 code { background:#0f1218; padding:2px 6px; border-radius:6px; }
 @media (max-width:600px) { .slot { grid-template-columns:auto 1fr; } }
+
+.tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin-bottom:16px; }
+.tile { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px; }
+.tile .v { font-size:22px; font-weight:800; } .tile .l { color:var(--mute); font-size:12px; }
+.grid2 { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:16px; }
+.hbar { display:grid; grid-template-columns:minmax(90px,38%) 1fr auto; gap:8px; align-items:center; font-size:12px; margin:5px 0; }
+.hbar .lab { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--mute); }
+.hbar .bar { height:14px; border-radius:7px; background:#232833; overflow:hidden; } .hbar .bar i { display:block; height:100%; border-radius:7px; }
+.job img.thumb { width:100%; aspect-ratio:9/16; object-fit:cover; border-radius:10px; background:#000; }
+.prog { background:#0f1218; border:1px solid var(--line); border-radius:10px; padding:10px; font-size:12px; }
+.pbar { height:10px; background:#232833; border-radius:5px; overflow:hidden; margin:6px 0; } .pbar i { display:block; height:100%; background:linear-gradient(90deg,var(--blue),var(--ok)); transition:width .6s; }
+.steps { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0; } .steps span { padding:2px 6px; border-radius:6px; background:#232833; color:var(--mute); }
+.steps span.done { background:#1f3b2e; color:var(--ok); } .steps span.now { background:var(--blue); color:#000; font-weight:700; }
+.tail { font-family:ui-monospace,Menlo,monospace; font-size:11px; color:var(--mute); white-space:pre-wrap; max-height:120px; overflow:hidden; margin-top:6px; }
+.cgroup { border-top:1px solid var(--line); padding:10px 0; } .cgroup summary { display:flex; gap:10px; align-items:center; }
+.cgroup img { width:44px; height:78px; object-fit:cover; border-radius:6px; background:#000; flex:none; }
+.gauge { height:8px; background:#232833; border-radius:4px; overflow:hidden; margin-top:6px; } .gauge i { display:block; height:100%; }
+svg.line { width:100%; height:180px; } svg.line text { fill:var(--mute); font-size:10px; }
+.legend { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--mute); } .legend b { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; }
