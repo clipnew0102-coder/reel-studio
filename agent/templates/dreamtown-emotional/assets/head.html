@@ -1,0 +1,25 @@
+<template>
+  <style>
+#root{position:absolute;inset:0;overflow:hidden;background:#000;}
+#ck-vig{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 46%,rgba(0,0,0,0) 55%,rgba(0,0,0,.45) 100%);}
+#ck-cap{position:absolute;left:30px;right:30px;top:1090px;text-align:center;font-family:"Inter";font-weight:900;font-size:92px;line-height:1.1;color:#fff;
+  -webkit-text-stroke:15px #000;paint-order:stroke fill;text-shadow:0 8px 26px rgba(0,0,0,.6);white-space:nowrap;}
+#ck-lbl{position:absolute;left:0;right:0;top:330px;text-align:center;opacity:0;}
+#ck-lbl span{display:inline-block;padding:18px 54px 24px;border-radius:999px;background:#ffd43b;border:10px solid #000;font-family:"Oswald";font-weight:700;font-size:84px;line-height:1;color:#1d1d1d;box-shadow:0 18px 50px rgba(0,0,0,.45);}
+#ck-sign{position:absolute;left:0;right:0;top:330px;text-align:center;opacity:0;}
+#ck-fade{position:absolute;inset:0;background:#000;opacity:0;}
+#ck-flash{position:absolute;inset:0;background:#fff;opacity:0;}
+  </style>
+  <div id="root" data-composition-id="story" data-width="1080" data-height="1920" data-duration="__DUR__">
+    <div id="ck-vig"></div>
+    <div id="ck-lbl" data-layout-allow-safe-zone><span id="ck-lblt">THE NEXT MORNING</span></div>
+    <div id="ck-cap" data-layout-allow-safe-zone data-layout-allow-caption-zone></div>
+    <div id="ck-flash"></div>
+    <div id="ck-fade"></div>
+  </div>
+  <script>
+    (function () {
+      const W=W3D,T=THREE,DUR=__DUR__;
+      const WORDS=__WORDS__;
+      const capEl=document.getElementById('ck-cap'),lblEl=document.getElementById('ck-lbl'),lblT=document.getElementById('ck-lblt'),fadeEl=document.getElementById('ck-fade'),flashEl=document.getElementById('ck-flash');
+      const root=capEl.parentNode;

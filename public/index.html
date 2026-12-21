@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Reel Studio</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div id="login" class="hidden">
+  <form id="loginForm" class="card narrow">
+    <h1>🎬 Reel Studio</h1>
+    <input type="password" id="pw" placeholder="Password" autocomplete="current-password" required />
+    <button>Login</button>
+    <p class="err" id="loginErr"></p>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header>
+    <div class="brand">🎬 Reel Studio</div>
+    <nav>
+      <a href="#videos" data-tab="videos">Videos</a>
+      <a href="#new" data-tab="new">+ New</a>
+      <a href="#schedule" data-tab="schedule">Schedule</a>
+      <a href="#comments" data-tab="comments">Comments</a>
+      <a href="#settings" data-tab="settings">Settings</a>
+    </nav>
+    <button class="ghost small" id="logout">Logout</button>
+  </header>
+
+  <main>
+    <section id="tab-videos" class="tab">
+      <div class="statusbar" id="statusbar"></div>
+      <div id="jobs" class="grid"></div>
+    </section>
+
+    <section id="tab-new" class="tab">
+      <form id="newForm" class="card narrow">
+        <h2>Nayi video banao</h2>
+        <label>Channel
+          <select name="series" id="seriesSel">
+            <option value="dreamtown">Dream town (YouTube + Instagram)</option>
+            <option value="whatiflabs">WhatIfLabs</option>
+          </select>
+        </label>
+        <label id="formatRow">Format
+          <select name="format">
+            <option value="auto">Auto (story ya emotional, khud chunega)</option>
+            <option value="cliffhanger">A/B cliffhanger story (Bilal, Zara, Uncle Rafiq)</option>
+            <option value="emotional">Emotional "We Live On A …"</option>
+          </select>
+        </label>
+        <label>Topic (khaali chhodo to Claude khud chunega)
+          <input name="topic" placeholder='e.g. "We Live In A Snow Globe" ya "What if it rained upward?"' />
+        </label>
+        <label>Publish time (optional — khaali = approve karte hi)
+          <input type="datetime-local" name="publish_local" />
+        </label>
+        <button>Video banao</button>
+        <p class="hint">Ek video banne mein 20–60 minute lagte hain. Kharcha Settings ke budget se zyada nahi hoga.</p>
+      </form>
+    </section>
+
+    <section id="tab-schedule" class="tab">
+      <div class="card narrow">
+        <h2>Roz ka schedule</h2>
+        <p class="hint">Har ON slot ke liye system slot se <b id="leadH">3</b> ghante pehle khud video banana shuru karega
+          aur usi time par post karega. "Auto publish" OFF ho to Videos mein approve ka intezar karega.</p>
+        <div id="slots"></div>
+        <button class="ghost" id="addSlot">+ Slot</button>
+        <button id="saveSlots">Save schedule</button>
+      </div>
+    </section>
+
+    <section id="tab-comments" class="tab">
+      <div class="card">
+        <div class="row between">
+          <h2>Comments</h2>
+          <div class="row">
+            <label class="switch"><input type="checkbox" id="autoComments" /><span></span> Auto-reply ON</label>
+            <button class="ghost small" id="runComments">Abhi check karo</button>
+          </div>
+        </div>
+        <p class="hint">ON hone par har <b id="cInt">10</b> minute mein YouTube aur Instagram ke naye comments ka khud reply hota hai, aur sirf saaf spam hide hota hai. Koi permission nahi maangega.</p>
+        <table class="list" id="commentsTable"></table>
+      </div>
+    </section>
+
+    <section id="tab-settings" class="tab">
+      <form id="settingsForm" class="card narrow">
+        <h2>Settings</h2>
+        <h3>Claude</h3>
+        <label>Claude API key <input name="anthropic_api_key" type="password" placeholder="sk-ant-…" autocomplete="off" /></label>
+        <label>Video model
+          <select name="model">
+            <option value="claude-opus-5-5">Claude Opus 5.5 (best, recommended)</option>
+            <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (cheaper)</option>
+            <option value="claude-fable-5-2">Claude Fable 5.2 (most capable, expensive)</option>
+          </select>
+        </label>
+        <label>Effort
+          <select name="effort"><option>medium</option><option>high</option><option>xhigh</option></select>
+        </label>
+        <label>Max kharcha per video (USD) <input name="max_budget_usd" type="number" min="1" step="0.5" /></label>
+        <label>Comment reply model
+          <select name="comment_model">
+            <option value="claude-opus-5-5">Claude Opus 5.5</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5 (sabse sasta)</option>
+          </select>
+        </label>
+
+        <h3>Zernio (Dream town publishing + comments)</h3>
+        <label>Zernio API key <input name="zernio_api_key" type="password" placeholder="sk_…" autocomplete="off" /></label>
+        <label>Profile ID <input name="zernio_profile_id" /></label>
+        <label>YouTube account ID <input name="zernio_youtube_account" /></label>
+        <label>Instagram account ID <input name="zernio_instagram_account" /></label>
+
+        <h3>WhatIfLabs publishing</h3>
+        <label>Mode
+          <select name="whatiflabs_publish">
+            <option value="manual">Manual — main video download kar ke khud upload karunga</option>
+            <option value="youtube_api">YouTube API — seedha channel par</option>
+          </select>
+        </label>
+        <details>
+          <summary>YouTube API connect karna (optional)</summary>
+          <label>Google OAuth Client ID <input name="google_client_id" /></label>
+          <label>Google OAuth Client secret <input name="google_client_secret" type="password" autocomplete="off" /></label>
+          <p class="hint">Redirect URI: <code id="redir"></code></p>
+          <p>Status: <b id="ytStatus">not connected</b> — <a href="/oauth/google/start">Connect WhatIfLabs YouTube</a> (pehle Save dabao)</p>
+        </details>
+
+        <h3>Automation</h3>
+        <label class="switch"><input type="checkbox" name="auto_publish" /><span></span> Auto publish (bina approve ke post kar do)</label>
+        <label class="switch"><input type="checkbox" name="auto_comments" /><span></span> Auto-reply comments</label>
+        <label>Comments check har (minute) <input name="comment_interval_min" type="number" min="5" /></label>
+        <label>Schedule slot se kitne ghante pehle banana shuru kare <input name="lead_hours" type="number" min="1" max="12" /></label>
+        <label>Time zone <input name="timezone" /></label>
+        <label class="switch"><input type="checkbox" name="quality_review" /><span></span> Quality check (doosra Claude har video dekh kar ghaltiyan theek karwaye)</label>
+        <label>Fail hone par kitni baar try kare <input name="max_attempts" type="number" min="1" max="4" /></label>
+        <label>Purani videos kitne din rakhe <input name="keep_days" type="number" min="3" /></label>
+        <button>Save</button>
+        <p class="ok" id="savedMsg"></p>
+
+        <h3>Password</h3>
+        <div class="row">
+          <input type="password" id="oldPw" placeholder="Purana password" />
+          <input type="password" id="newPw" placeholder="Naya password" />
+          <button type="button" class="ghost" id="changePw">Change</button>
+        </div>
+      </form>
+      <div class="card narrow">
+        <h3>System health</h3>
+        <div id="health" class="small">…</div>
+      </div>
+      <div class="card narrow">
+        <h3>Activity</h3>
+        <div id="activity" class="mono small"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<dialog id="logDlg"><pre id="logPre"></pre><form method="dialog"><button>Close</button></form></dialog>
+<script src="app.js"></script>
+</body>
+</html>

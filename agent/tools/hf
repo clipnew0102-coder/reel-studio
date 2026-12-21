@@ -1,0 +1,3 @@
+#!/bin/bash
+# HyperFrames CLI, pinned. usage: hf check | hf render -o renders/x.mp4 | hf snapshot --at 1,2
+exec npx -y hyperframes@${HF_VERSION:-0.10.59} "$@"

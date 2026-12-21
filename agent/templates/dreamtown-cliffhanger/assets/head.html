@@ -1,0 +1,81 @@
+<template>
+  <style>
+#root{position:absolute;inset:0;overflow:hidden;background:#87c6ff;}
+#wc-vig{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 60%,rgba(0,0,0,.35) 100%);}
+#wc-dim{position:absolute;inset:0;background:#05070f;opacity:0;}
+#wc-flash{position:absolute;inset:0;background:#fff6d0;opacity:0;}
+#lw-red{position:absolute;inset:0;background:#ff2a2a;opacity:0;mix-blend-mode:screen;}
+.wc-big{position:absolute;left:40px;right:40px;text-align:center;font-family:"Oswald";font-weight:700;line-height:.98;color:#fff;-webkit-text-stroke:16px #000;paint-order:stroke fill;opacity:0;}
+#lw-hook{top:260px;font-size:150px;color:#fff;}
+#lw-hook b{color:#3ddc84;}
+#lw-nobody{top:330px;font-size:110px;color:#fff;}
+.lw-dream{position:absolute;padding:16px 40px;border-radius:30px;background:#fff;border:10px solid #000;font-family:"Oswald";font-weight:700;font-size:84px;color:#000;opacity:0;}
+#lw-d1{left:70px;top:300px;transform-origin:50% 50%;}
+#lw-d2{right:70px;top:470px;}
+#lw-d4{right:70px;top:640px;background:#ffd166;}
+#lw-d3{left:180px;top:810px;background:#3ddc84;}
+#lw-mall{left:230px;top:300px;background:#ffd166;}
+#lw-but{top:330px;font-size:130px;color:#ffd166;}
+#lw-closed{position:absolute;left:170px;right:170px;top:300px;padding:30px 0;text-align:center;background:#c0392b;border:14px solid #000;border-radius:24px;font-family:"Oswald";font-weight:700;font-size:150px;line-height:1;color:#fff;box-shadow:0 30px 80px rgba(0,0,0,.6);opacity:0;}
+#lw-closed small{display:block;font-size:56px;color:#ffd6d6;letter-spacing:.08em;}
+#lw-forever{top:1050px;font-size:140px;color:#ff4d4d;}
+#lw-id{position:absolute;left:110px;right:110px;top:300px;height:500px;border-radius:40px;background:#f8f6ef;border:12px solid #000;box-shadow:0 30px 80px rgba(0,0,0,.6);opacity:0;overflow:hidden;}
+#lw-id .hd{height:110px;background:#2e86de;font-family:"Oswald";font-weight:700;font-size:72px;color:#fff;text-align:center;line-height:110px;letter-spacing:.06em;}
+#lw-id .ph{position:absolute;left:44px;top:150px;width:240px;height:290px;background:#d9a066;border:8px solid #000;border-radius:14px;}
+#lw-id .ph i{position:absolute;width:30px;height:30px;background:#1d1d1d;border-radius:50%;top:110px;}
+#lw-id .ph i:nth-child(1){left:55px}#lw-id .ph i:nth-child(2){right:55px}
+#lw-id .ph u{position:absolute;left:60px;right:60px;top:170px;height:26px;background:#3b3b3b;border-radius:10px;}
+#lw-id .ph s{position:absolute;left:0;right:0;top:0;height:60px;background:#f6f4ee;}
+#lw-id .tx{position:absolute;left:320px;right:30px;top:170px;font-family:"Oswald";font-weight:700;color:#000;}
+#lw-id .tx .k{font-size:44px;color:#777;}
+#lw-id .tx .n{font-size:104px;line-height:1;margin-bottom:24px;}
+#lw-id .tx .j{font-size:50px;line-height:1.05;}
+#lw-rent{position:absolute;left:90px;right:90px;top:1080px;padding:24px 0;text-align:center;border:16px solid #e63946;border-radius:30px;font-family:"Oswald";font-weight:700;font-size:118px;line-height:1;color:#e63946;background:rgba(255,255,255,.88);opacity:0;}
+#wc-ab{position:absolute;inset:0;opacity:0;}
+#wc-ab .q{position:absolute;left:40px;right:40px;top:290px;text-align:center;font-family:"Oswald";font-weight:700;font-size:96px;line-height:1;color:#fff;-webkit-text-stroke:14px #000;paint-order:stroke fill;}
+.card{position:absolute;top:520px;width:440px;height:430px;border-radius:44px;border:10px solid #000;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.6);}
+.card .L{font-family:"Oswald";font-weight:700;font-size:190px;line-height:1.1;color:#fff;-webkit-text-stroke:12px #000;paint-order:stroke fill;}
+.card .t{font-family:"Oswald";font-weight:700;font-size:56px;line-height:1.02;color:#fff;-webkit-text-stroke:10px #000;paint-order:stroke fill;}
+#wc-A{left:80px;background:#27ae60;}
+#wc-B{right:80px;background:#2e86de;}
+#wc-ab .c{position:absolute;left:40px;right:40px;top:1000px;text-align:center;font-family:"Oswald";font-weight:700;font-size:84px;color:#ffd166;-webkit-text-stroke:12px #000;paint-order:stroke fill;}
+#tm-what{top:260px;font-size:130px;color:#fff;}
+#tm-treas{top:280px;font-size:170px;color:#ffd166;}
+#tm-night{top:280px;font-size:120px;color:#cfe0ff;}
+#tm-nos{top:300px;font-size:120px;color:#fff;}
+#tm-who{top:300px;font-size:120px;color:#9dff8a;}
+#tm-turn{top:300px;font-size:120px;color:#9dff8a;}
+#tm-map{position:absolute;left:90px;right:90px;top:260px;height:720px;border-radius:30px;background:#ead9a8;border:14px solid #5a3b1a;box-shadow:0 30px 80px rgba(0,0,0,.6);opacity:0;overflow:hidden;font-family:"Oswald";font-weight:700;}
+#tm-map .rd{position:absolute;background:#c9b07a;}
+#tm-map .hs{position:absolute;width:90px;height:70px;background:#b5835a;border:6px solid #5a3b1a;border-radius:8px;}
+#tm-map .sh{position:absolute;left:330px;top:140px;width:220px;height:110px;background:#e8413c;border:6px solid #5a3b1a;border-radius:10px;color:#fff;font-size:40px;text-align:center;line-height:100px;}
+#tm-map .wl{position:absolute;left:200px;top:470px;width:110px;height:110px;border-radius:50%;background:#6b6b6b;border:10px solid #3a3a3a;}
+#tm-map .x{position:absolute;left:170px;top:420px;width:170px;height:210px;font-size:220px;line-height:210px;text-align:center;color:#e63946;-webkit-text-stroke:8px #5a1010;paint-order:stroke fill;}
+#tm-map .lb{position:absolute;left:330px;top:490px;font-size:64px;color:#5a3b1a;}
+#tm-map .tt{position:absolute;left:0;right:0;top:0;padding:14px 0;background:#ead9a8;z-index:2;text-align:center;font-size:58px;color:#5a3b1a;letter-spacing:.06em;}
+  </style>
+  <div id="root" data-composition-id="story" data-width="1080" data-height="1920" data-duration="__DUR__">
+    <div id="wc-vig"></div>
+    <div id="wc-dim"></div>
+    <div id="tm-what" class="wc-big">WHAT'S<br>THIS?!</div>
+    <div id="tm-map"><div class="tt">MAP OF THE TOWN</div><div class="rd" style="left:0;right:0;top:330px;height:70px"></div><div class="rd" style="left:420px;width:60px;top:0;bottom:0"></div>
+      <div class="sh">TEA SHOP</div><div class="hs" style="left:60px;top:160px"></div><div class="hs" style="left:640px;top:160px"></div><div class="hs" style="left:640px;top:480px"></div><div class="hs" style="left:60px;top:560px"></div>
+      <div class="wl"></div><div class="x" id="tm-x">X</div><div class="lb" id="tm-lb">OLD WELL</div></div>
+    <div id="tm-treas" class="wc-big">TREASURE?!</div>
+    <div id="tm-night" class="wc-big">THAT NIGHT...</div>
+    <div id="tm-nos" class="wc-big">NO SPLASH...</div>
+    <div id="tm-who" class="wc-big">"WHO'S<br>THERE?"</div>
+    <div id="tm-turn" class="wc-big">"IS IT FINALLY<br>MY TURN?"</div>
+    <div id="wc-ab"><div class="q">WHAT SHOULD<br>THEY DO?</div>
+      <div id="wc-A" class="card"><div class="L">A</div><div class="t">CLIMB<br>DOWN</div></div>
+      <div id="wc-B" class="card"><div class="L">B</div><div class="t">GET UNCLE<br>RAFIQ</div></div>
+      <div class="c">COMMENT A OR B!</div></div>
+    <div id="wc-flash"></div>
+    <div id="lw-red"></div>
+  </div>
+  <script>
+    (function () {
+      const W=W3D,T=THREE,DUR=__DUR__;
+      const SPEAK=__SPEAK__;
+      const $=id=>document.getElementById(id);
+      const root=$('tm-what').parentNode;
