@@ -4,7 +4,8 @@
 import fs from "node:fs";
 import { getSetting, setSetting } from "../db.js";
 
-const SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly";
+// upload = post videos; force-ssl = read/reply/moderate comments on the channel.
+const SCOPE = "https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.force-ssl";
 
 export function authUrl(redirectUri, state) {
   const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
@@ -29,9 +30,10 @@ export async function exchangeCode(code, redirectUri) {
   const ch = await (await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
     { headers: { Authorization: `Bearer ${data.access_token}` } })).json();
   setSetting("youtube_channel_title", ch.items?.[0]?.snippet?.title || "connected");
+  setSetting("youtube_channel_id", ch.items?.[0]?.id || "");
 }
 
-async function accessToken() {
+export async function accessToken() {
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -68,4 +70,66 @@ export async function uploadToYouTube(job, meta, file) {
   const data = await put.json();
   if (!data.id) throw new Error("YouTube upload failed: " + JSON.stringify(data).slice(0, 300));
   return { youtube: data.id, url: `https://youtube.com/shorts/${data.id}`, when: when || "now" };
+}
+
+// ---- Comments on the WhatIfLabs channel (YouTube Data API) ----
+async function yt(method, path, query = {}, body) {
+  const token = await accessToken();
+  const u = new URL("https://www.googleapis.com/youtube/v3/" + path);
+  u.search = new URLSearchParams(query);
+  const res = await fetch(u, {
+    method, headers: { Authorization: `Bearer ${token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`YouTube ${method} ${path} ${res.status}: ${text.slice(0, 300)}`);
+  return text ? JSON.parse(text) : {};
+}
+
+async function channelId() {
+  let id = getSetting("youtube_channel_id");
+  if (!id) {
+    const ch = await yt("GET", "channels", { part: "id", mine: "true" });
+    id = ch.items?.[0]?.id || "";
+    if (id) setSetting("youtube_channel_id", id);
+  }
+  if (!id) throw new Error("WhatIfLabs channel id not found");
+  return id;
+}
+
+// Newest comment threads on the whole channel, grouped by video.
+export async function channelComments() {
+  const me = await channelId();
+  const data = await yt("GET", "commentThreads", {
+    part: "snippet,replies", allThreadsRelatedToChannelId: me, maxResults: "100", order: "time", textFormat: "plainText",
+  });
+  const byVideo = new Map();
+  for (const t of data.items || []) {
+    const top = t.snippet?.topLevelComment;
+    const s = top?.snippet || {};
+    const replies = t.replies?.comments || [];
+    const c = {
+      id: top?.id, videoId: t.snippet?.videoId,
+      author: s.authorDisplayName || "", text: s.textDisplay || s.textOriginal || "",
+      isOwner: s.authorChannelId?.value === me,
+      ownerReplied: replies.some((r) => r.snippet?.authorChannelId?.value === me),
+    };
+    if (!c.id || !c.videoId) continue;
+    if (!byVideo.has(c.videoId)) byVideo.set(c.videoId, []);
+    byVideo.get(c.videoId).push(c);
+  }
+  return byVideo;
+}
+
+export async function replyComment(parentId, text) {
+  return yt("POST", "comments", { part: "snippet" }, { snippet: { parentId, textOriginal: text } });
+}
+
+export async function rejectComment(id) {
+  return yt("POST", "comments/setModerationStatus", { id, moderationStatus: "rejected" });
+}
+
+export async function videoTitle(videoId) {
+  const d = await yt("GET", "videos", { part: "snippet", id: videoId });
+  return d.items?.[0]?.snippet?.title || "";
 }
