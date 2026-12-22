@@ -68,7 +68,7 @@ app.use(["/api", "/media", "/oauth"], (req, res, next) => (req.path === "/login"
 const SECRET_KEYS = ["anthropic_api_key", "zernio_api_key", "google_client_secret"];
 const PLAIN_KEYS = ["model", "effort", "max_budget_usd", "comment_model", "timezone", "auto_publish", "auto_comments",
   "comment_interval_min", "lead_hours", "schedule", "whatiflabs_publish", "zernio_profile_id",
-  "zernio_youtube_account", "zernio_instagram_account", "google_client_id", "quality_review", "max_attempts", "keep_days"];
+  "zernio_youtube_account", "zernio_instagram_account", "google_client_id", "quality_review", "max_attempts", "keep_days", "min_auto_score"];
 
 function jobView(j) {
   let meta = null; try { meta = JSON.parse(j.meta || "null"); } catch {}
