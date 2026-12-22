@@ -6,7 +6,7 @@ and assets/space.js: Earth, stars, glow, people, houses, sky, rain, smoke, burst
 Done already (never repeat): the Moon disappeared, falling into a black hole, the Sun
 disappeared, gravity turned off, all the oceans disappeared, you could see Wi-Fi, Earth had
 rings like Saturn, the Earth stopped spinning, all humans disappeared, all lights went out,
-Earth had two suns.
+Earth had two suns, the Moon was twice as close.
 
 - 30–36 s, script 85–110 words, 7–9 lines.
 - Line 1 = the question as the hook ("What if Earth had rings... like Saturn?") with the big
