@@ -174,6 +174,31 @@ $("#newForm").onsubmit = async (e) => {
   e.target.reset(); location.hash = "#videos"; refresh();
 };
 
+async function loadFreeSlots() {
+  const sel = $("#freeSlots"); if (!sel) return;
+  const list = await api("/api/slots/free").catch(() => []);
+  const fmt = (s) => new Date(s.at).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  sel.innerHTML = list.length ? list.map((s) => `<option value="${esc(s.key)}">${esc(fmt(s))} · ${esc(s.series)} · ${esc(s.format)}</option>`).join("")
+    : `<option value="">Koi khaali slot nahi (Schedule mein slot ON karo)</option>`;
+}
+loadFreeSlots();
+window.addEventListener("hashchange", () => { if (location.hash === "#new") loadFreeSlots(); });
+$("#uploadForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = e.target, file = f.file.files[0], msg = $("#uploadMsg");
+  if (!file) return;
+  if (file.size > 50 * 1024 * 1024) { msg.textContent = "File 50 MB se badi hai"; return; }
+  const meta = { slot: f.slot.value, title: f.title.value, description: f.description.value, instagram_caption: f.instagram_caption.value, tags: f.tags.value };
+  msg.textContent = "Upload ho rahi hai…"; f.querySelector("button").disabled = true;
+  try {
+    const r = await fetch("/api/jobs/upload", { method: "POST", headers: { "Content-Type": file.type || "video/mp4", "x-meta": encodeURIComponent(JSON.stringify(meta)) }, body: file });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || r.statusText);
+    toast(`Video #${d.id} slot pe lag gayi ✓`); f.reset(); msg.textContent = ""; location.hash = "#videos"; refresh();
+  } catch (err) { msg.textContent = "❌ " + err.message; }
+  finally { f.querySelector("button").disabled = false; }
+};
+
 function toast(msg) {
   let t = $("#toast");
   if (!t) { t = document.createElement("div"); t.id = "toast"; t.style.cssText = "position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#ffd23f;color:#000;padding:10px 16px;border-radius:10px;font-weight:700;z-index:9"; document.body.append(t); }

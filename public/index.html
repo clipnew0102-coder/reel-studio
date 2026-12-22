@@ -63,6 +63,18 @@
         <button>Video banao</button>
         <p class="hint">Ek video banne mein 20–60 minute lagte hain. Kharcha Settings ke budget se zyada nahi hoga.</p>
       </form>
+      <form id="uploadForm" class="card narrow">
+        <h2>Tayyar video upload karo</h2>
+        <p class="hint">Jo video pehle se bani hai, use schedule ke kisi khaali slot mein daalo. Wo usi waqt post hogi, aur us slot ke liye nayi video nahi banegi ($0).</p>
+        <label>Video file (mp4, 50 MB tak) <input type="file" name="file" accept="video/mp4,video/*" required /></label>
+        <label>Kis slot pe post ho <select name="slot" id="freeSlots" required></select></label>
+        <label>YouTube title <input name="title" maxlength="100" required /></label>
+        <label>YouTube description <textarea name="description" rows="4"></textarea></label>
+        <label>Instagram caption <textarea name="instagram_caption" rows="4"></textarea></label>
+        <label>Tags (comma se alag) <input name="tags" /></label>
+        <button>Upload + schedule</button>
+        <p class="hint" id="uploadMsg"></p>
+      </form>
     </section>
 
     <section id="tab-schedule" class="tab">

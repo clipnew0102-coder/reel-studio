@@ -113,6 +113,26 @@ async function publishLoop() {
   db.prepare("UPDATE jobs SET status='published' WHERE status='scheduled' AND publish_at < ?").run(new Date().toISOString());
 }
 
+// Upcoming schedule slots (next 3 days) that have no video yet: a ready video can be put in one.
+export function freeSlots() {
+  const tz = getSetting("timezone") || "Asia/Karachi";
+  let slots = [];
+  try { slots = JSON.parse(getSetting("schedule")); } catch {}
+  const out = [];
+  for (const dayOffset of [0, 1, 2, 3]) {
+    const day = localDay(new Date(Date.now() + dayOffset * 864e5), tz);
+    for (const s of slots) {
+      if (!s.enabled || !/^\d\d:\d\d$/.test(s.time)) continue;
+      const at = zonedToUtc(day, s.time, tz);
+      if (at.getTime() < Date.now() + 30 * 60000) continue;
+      const key = `${day} ${s.time} ${s.series}`;
+      if (db.prepare("SELECT 1 FROM jobs WHERE slot=?").get(key)) continue;
+      out.push({ key, at: at.toISOString(), day, time: s.time, series: s.series, format: s.format || "auto" });
+    }
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
 function scheduleLoop() {
   const tz = getSetting("timezone") || "Asia/Karachi";
   let slots = [];

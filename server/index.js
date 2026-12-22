@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { execSync, exec } from "node:child_process";
 import path from "node:path";
 import { db, DATA_DIR, getSetting, setSetting, getJob, updateJob, createJob, jobDir, log } from "./db.js";
-import { startLoops, currentJob, cancelJob, publishJob, continueJob } from "./worker.js";
+import { startLoops, currentJob, cancelJob, publishJob, continueJob, freeSlots } from "./worker.js";
 import { runComments } from "./comments.js";
 import { votesFor, makeThumb, preflight } from "./agent.js";
 import { insights, preview } from "./brain.js";
@@ -122,6 +122,34 @@ app.post("/api/jobs", (req, res) => {
   const id = createJob({ series, format: series === "dreamtown" ? format || "auto" : null,
     topic: String(topic || "").slice(0, 300), publish_at: toUtc(publish_local) });
   res.json({ id });
+});
+// A video made elsewhere, put into a free schedule slot: it is posted at that time and the
+// studio does not make a new video for that slot.
+app.get("/api/slots/free", (req, res) => res.json(freeSlots()));
+app.post("/api/jobs/upload", express.raw({ type: () => true, limit: "300mb" }), (req, res) => {
+  try {
+    const m = JSON.parse(decodeURIComponent(String(req.get("x-meta") || "")));
+    const slot = freeSlots().find((s) => s.key === m.slot);
+    if (!slot) return res.status(400).json({ error: "Ye slot ab khaali nahi hai: page refresh kar ke doosra chuno" });
+    if (!req.body?.length || req.body.length < 100000) return res.status(400).json({ error: "Video file nahi mili" });
+    const title = String(m.title || "").trim();
+    if (!title) return res.status(400).json({ error: "Title likho" });
+    const meta = {
+      topic: String(m.topic || title).slice(0, 200), title: title.slice(0, 100),
+      description: String(m.description || title).slice(0, 5000),
+      instagram_caption: String(m.instagram_caption || m.description || title).slice(0, 2200),
+      tags: String(m.tags || "").split(",").map((t) => t.trim()).filter(Boolean).slice(0, 15),
+      uploaded: true,
+    };
+    const r = db.prepare("INSERT INTO jobs(series,format,topic,status,publish_at,slot,meta) VALUES(?,?,?,?,?,?,?)")
+      .run(slot.series, "upload", meta.topic, "approved", slot.at, slot.key, JSON.stringify(meta));
+    const id = Number(r.lastInsertRowid);
+    fs.mkdirSync(jobDir(id), { recursive: true });
+    fs.writeFileSync(path.join(jobDir(id), "video.mp4"), req.body);
+    makeThumb(id);
+    log("job", `#${id} uploaded video "${meta.title}" for slot ${slot.key}`);
+    res.json({ id, slot });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 app.post("/api/jobs/:id/:action", async (req, res) => {
   const j = getJob(req.params.id);
