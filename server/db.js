@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS followers (
   PRIMARY KEY (platform, account, day)
 );
 `);
-for (const col of ["attempts INTEGER DEFAULT 0", "views INTEGER", "likes INTEGER", "review TEXT", "session_id TEXT", "plan TEXT", "comments_n INTEGER"]) {
+for (const col of ["attempts INTEGER DEFAULT 0", "views INTEGER", "likes INTEGER", "review TEXT", "session_id TEXT", "plan TEXT", "comments_n INTEGER", "resume INTEGER DEFAULT 0"]) {
   try { db.exec(`ALTER TABLE jobs ADD COLUMN ${col}`); } catch {}
 }
 

@@ -24,10 +24,10 @@ function failOrRetry(id, error) {
   const max = Number(getSetting("max_attempts")) || 2;
   const fatal = /invalid api key|credit balance|authentication|budget|server setup|broken on server|glibc/i.test(error);
   if (attempts < max && !fatal && j.status !== "rejected") {
-    updateJob(id, { status: "queued", attempts, error: `Retry ${attempts}: ${error}`.slice(0, 1000) });
+    updateJob(id, { status: "queued", resume: 0, attempts, error: `Retry ${attempts}: ${error}`.slice(0, 1000) });
     log("job", `#${id} failed, trying again (${attempts}/${max - 1}): ${error.slice(0, 200)}`);
   } else {
-    updateJob(id, { status: "failed", attempts, error: error.slice(0, 1000) });
+    updateJob(id, { status: "failed", resume: 0, attempts, error: error.slice(0, 1000) });
     log("alert", `#${id} FAILED${j.slot ? " for slot " + j.slot : ""}: ${error.slice(0, 300)}`);
   }
 }
@@ -56,7 +56,7 @@ async function workLoop() {
     const r = await runJob(job, abort);
     if (getJob(job.id).status === "rejected") return; // cancelled meanwhile
     if (r.ok) {
-      updateJob(job.id, { status: bool("auto_publish") ? "approved" : "review", meta: JSON.stringify(r.meta), cost_usd: r.cost });
+      updateJob(job.id, { status: bool("auto_publish") ? "approved" : "review", meta: JSON.stringify(r.meta), cost_usd: r.cost, resume: 0 });
       log("job", `#${job.id} ready: ${r.meta.title} ($${r.cost.toFixed(2)})${r.review ? ` — quality ${r.review.score}/10` : ""}`);
     } else {
       failOrRetry(job.id, r.error);
@@ -66,6 +66,15 @@ async function workLoop() {
   } finally {
     current = null;
   }
+}
+
+// "Continue": run a stopped video again from where it stopped, with the money it has left.
+export function continueJob(id) {
+  const j = getJob(id);
+  if (!j || !["failed", "rejected"].includes(j.status)) throw new Error("Only a stopped or failed video can be continued");
+  if (!fs.existsSync(path.join(jobDir(id), "project", "SCRIPT.txt"))) throw new Error("Its work folder is gone (older than 2 days): use Dobara banao");
+  updateJob(id, { status: "queued", resume: 1, error: null });
+  log("job", `#${id} will continue where it stopped`);
 }
 
 export async function publishJob(job) {
@@ -134,6 +143,9 @@ export function startLoops() {
   setInterval(safe(syncAnalytics, "analytics"), 6 * 3.6e6);
   setTimeout(safe(syncAnalytics, "analytics"), 60000);
   setInterval(safe(cleanup, "cleanup"), 6 * 3.6e6);
-  // Jobs that were running when the server stopped go back to the queue.
-  db.prepare("UPDATE jobs SET status='queued' WHERE status='running'").run();
+  // Jobs that were running when the server stopped continue where they stopped (work is kept on disk).
+  for (const j of db.prepare("SELECT id FROM jobs WHERE status='running'").all()) {
+    updateJob(j.id, { status: "queued", resume: 1 });
+    log("job", `#${j.id} was interrupted by a restart: it will continue where it stopped`);
+  }
 }

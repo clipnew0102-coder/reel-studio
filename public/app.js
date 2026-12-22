@@ -60,7 +60,7 @@ function jobCard(j) {
   const btn = [];
   if (j.status === "review") btn.push(`<button data-a="approve">✓ Approve</button>`, `<button class="ghost" data-a="publish_now">Post now</button>`, `<button class="ghost" data-a="retry">↻ Dobara</button>`, `<button class="ghost" data-a="reject">✕</button>`);
   if (j.status === "running" || j.status === "queued") btn.push(`<button class="ghost" data-a="cancel">Cancel</button>`);
-  if (j.status === "failed") btn.push(`<button data-a="retry">↻ Dobara banao</button>`);
+  if (j.status === "failed" || (j.status === "rejected" && !j.meta)) btn.push(`<button data-a="continue">▶ Continue (jahan ruki thi)</button>`, `<button class="ghost" data-a="retry">↻ Dobara banao (zero se)</button>`);
   if (j.has_video) btn.push(`<a class="small" href="/media/${j.id}.mp4?dl=1">⬇ Download</a>`);
   if (j.status === "ready_manual") btn.push(`<button class="ghost small" data-a="mark_published">Upload kar di ✓</button>`);
   btn.push(`<button class="ghost small" data-log="${j.id}">Log</button>`);
@@ -252,7 +252,7 @@ function progHtml(p) {
   if (!p) return "⏳ Shuru ho raha hai…";
   const steps = p.stages.map((st, i) => `<span class="${i < p.stage ? "done" : i === p.stage ? "now" : ""}">${i < p.stage ? "✓ " : ""}${esc(st.label)}</span>`).join("");
   const r = p.render;
-  const rline = r && p.stage === 8 ? `<div>🎞️ Render: frame <b>${r.done || 0}/${r.total || "?"}</b>${r.fps ? ` · ${r.fps} frames/s` : ""}${r.eta_s ? ` · baaki ~<b>${dur(r.eta_s)}</b>` : ""}</div>` : "";
+  const rline = r && (p.stage === 8 || p.stages[p.stage]?.k === "fix") ? `<div>🎞️ Render: frame <b>${r.done || 0}/${r.total || "?"}</b>${r.fps ? ` · ${r.fps} frames/s` : ""}${r.eta_s ? ` · baaki ~<b>${dur(r.eta_s)}</b>` : ""}</div>` : "";
   const idea = p.idea ? `<div>💡 Topic: <b>${esc(p.idea.topic || "")}</b>${p.idea.why ? ` — <span class="hint">${esc(p.idea.why)}</span>` : ""}</div>` : `<div class="hint">💡 Topic abhi chuna ja raha hai…</div>`;
   const planR = p.plan?.reasons?.length ? `<div class="hint">🧠 ${p.plan.reasons.map(esc).join(" · ")}</div>` : "";
   return `<div class="row between"><b>${p.pct}%</b><span>${p.steps} steps · $${(p.cost || 0).toFixed(2)}</span></div>

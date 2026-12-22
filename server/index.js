@@ -5,7 +5,7 @@ import fs from "node:fs";
 import { execSync, exec } from "node:child_process";
 import path from "node:path";
 import { db, DATA_DIR, getSetting, setSetting, getJob, updateJob, createJob, jobDir, log } from "./db.js";
-import { startLoops, currentJob, cancelJob, publishJob } from "./worker.js";
+import { startLoops, currentJob, cancelJob, publishJob, continueJob } from "./worker.js";
 import { runComments } from "./comments.js";
 import { votesFor, makeThumb, preflight } from "./agent.js";
 import { insights, preview } from "./brain.js";
@@ -138,7 +138,8 @@ app.post("/api/jobs/:id/:action", async (req, res) => {
       if (r.manual) return res.status(400).json({ error: "WhatIfLabs is set to manual upload: download the video" });
     } else if (a === "reject") updateJob(j.id, { status: "rejected" });
     else if (a === "cancel") cancelJob(j.id);
-    else if (a === "retry") updateJob(j.id, { status: "queued", error: null, meta: null });
+    else if (a === "continue") continueJob(j.id);
+    else if (a === "retry") updateJob(j.id, { status: "queued", error: null, meta: null, resume: 0, session_id: null });
     else if (a === "mark_published") updateJob(j.id, { status: "published" });
     else return res.status(400).json({ error: "action" });
     log("job", `#${j.id} ${a}`);
@@ -167,6 +168,7 @@ const STAGES = [
   ["render", "🎞️ Render", 62, /\bhf render/],
   ["finish", "📦 Compress", 92, /finish\.sh/],
   ["review", "🧐 Quality review", 95, /^\S+ REVIEW/],
+  ["fix", "🛠️ Fixing review problems + render again", 95, null],
 ];
 function jobProgress(id) {
   const dir = jobDir(id), j = getJob(id);
@@ -179,13 +181,17 @@ function jobProgress(id) {
     if (!/🔧|REVIEW/.test(l)) continue;
     STAGES.forEach(([, , , re], i) => { if (re && re.test(l) && i > stage) stage = i; });
   }
+  // After a failed review the video is fixed and rendered again (can take 30+ min): show that, not "review".
+  const lastReview = lines.map((l) => / REVIEW \d/.test(l)).lastIndexOf(true);
+  const fixing = j.status === "running" && lastReview >= 0 && lines.slice(lastReview + 1).some((l) => l.includes("🔧"));
+  if (fixing) stage = STAGES.length - 1;
   let pct = STAGES[stage][2], render = null;
   const rj = path.join(dir, "render.json");
-  if (fs.existsSync(rj) && stage === 8) {
+  if (fs.existsSync(rj) && (stage === 8 || fixing)) {
     try {
       render = JSON.parse(fs.readFileSync(rj, "utf8"));
       const frac = render.total ? render.done / render.total : (render.pct || 0) / 100;
-      pct = Math.round(62 + 30 * Math.min(1, frac));
+      pct = fixing ? Math.round(95 + 4 * Math.min(1, frac)) : Math.round(62 + 30 * Math.min(1, frac));
       const secs = render.t - render.started;
       render.fps = secs > 5 && render.done ? +(render.done / secs).toFixed(2) : null;
       render.eta_s = render.fps ? Math.round((render.total - render.done) / render.fps) : null;

@@ -34,21 +34,31 @@ function alreadyMade(series) {
 export async function runJob(job, abortController) {
   const dir = jobDir(job.id);
   const proj = path.join(dir, "project");
+  // Continue after a restart / stop: keep the folder, the plan and the log, and go on from there.
+  const resuming = !!job.resume && fs.existsSync(path.join(proj, "SCRIPT.txt"));
   let format = job.format;
   let instruction = job.topic ? `Topic requested by the owner: "${job.topic}".` : "";
   let reasons = job.topic ? [`Topic "${job.topic}" was given by you`] : [];
-  if (job.series === "dreamtown" && !job.topic) ({ format, instruction, reasons } = dreamtownPlan(job));
-  if (job.series === "dreamtown" && (!format || format === "auto")) { format = "cliffhanger"; reasons.push("Format auto → A/B story"); }
-  if (job.series === "whatiflabs" && !job.topic) {
-    instruction = "Pick a fresh, surprising 'What if…?' topic with real science behind it, close to the themes of the best performers below.";
-    reasons.push("Claude picks a new science topic, guided by the best-performing WhatIfLabs videos");
+  if (resuming) {
+    try { ({ format, instruction } = { format: job.format, instruction: "", ...JSON.parse(job.plan || "{}") }); } catch {}
+    reasons = [];
+  } else {
+    if (job.series === "dreamtown" && !job.topic) ({ format, instruction, reasons } = dreamtownPlan(job));
+    if (job.series === "dreamtown" && (!format || format === "auto")) { format = "cliffhanger"; reasons.push("Format auto → A/B story"); }
+    if (job.series === "whatiflabs" && !job.topic) {
+      instruction = "Pick a fresh, surprising 'What if…?' topic with real science behind it, close to the themes of the best performers below.";
+      reasons.push("Claude picks a new science topic, guided by the best-performing WhatIfLabs videos");
+    }
+    updateJob(job.id, { format, session_id: null, plan: JSON.stringify({ format, reasons, instruction, at: new Date().toISOString() }) });
   }
-  updateJob(job.id, { format, plan: JSON.stringify({ format, reasons, instruction, at: new Date().toISOString() }) });
-  for (const f of ["render.json", "agent.log"]) fs.rmSync(path.join(dir, f), { force: true });
+  fs.rmSync(path.join(dir, "render.json"), { force: true });
 
   const template = job.series === "whatiflabs" ? "whatiflabs" : `dreamtown-${format}`;
-  fs.rmSync(proj, { recursive: true, force: true });
-  copyDir(path.join(AGENT_DIR, "templates", template), proj);
+  if (!resuming) {
+    fs.rmSync(path.join(dir, "agent.log"), { force: true });
+    fs.rmSync(proj, { recursive: true, force: true });
+    copyDir(path.join(AGENT_DIR, "templates", template), proj);
+  }
   fs.mkdirSync(path.join(proj, "output"), { recursive: true });
   fs.mkdirSync(path.join(proj, "renders"), { recursive: true });
 
@@ -71,7 +81,7 @@ export async function runJob(job, abortController) {
   const logFile = path.join(dir, "agent.log");
   const out = fs.createWriteStream(logFile, { flags: "a" });
   const write = (s) => out.write(`[${new Date().toISOString().slice(11, 19)}] ${s}\n`);
-  write(`START ${template} — ${instruction || job.topic}`);
+  write(resuming ? `▶ CONTINUE — the work so far is kept; going on from where it stopped` : `START ${template} — ${instruction || job.topic}`);
   for (const r of reasons) write(`🧠 ${r}`);
 
   // Free check before any money is spent: can this server make a voice?
@@ -100,10 +110,30 @@ export async function runJob(job, abortController) {
 
   // Phase 1 (build): ~72% of what is left, so there is always money to finish.
   const buildCap = +(left() * 0.72).toFixed(2);
-  write(`💰 Build phase limit $${buildCap.toFixed(2)}, $${(left() - buildCap).toFixed(2)} kept for finishing`);
-  let run = await call({ kind: "build", budget: buildCap,
-    prompt: prompt + `\n\n## Budget\nThis whole video must cost at most $${budget.toFixed(2)} in API usage. You have about $${buildCap.toFixed(2)} for building; ` +
-      `after that you are stopped and asked to finish with what exists. Work economically (see the playbook's Budget rules).` });
+  const budgetNote = `\n\n## Budget\nThis whole video must cost at most $${budget.toFixed(2)} in API usage. You have about $${buildCap.toFixed(2)} for building; ` +
+    `after that you are stopped and asked to finish with what exists. Work economically (see the playbook's Budget rules).`;
+  const resumeNote = `The server was restarted (or the video was stopped) while you were working. Everything in ${proj} is kept, ` +
+    `but any command that was running then (for example a render) was stopped. First look at what exists (ls -la output renders audio assets; ` +
+    `SCRIPT.txt, assets/segs.json, compositions/) to see which playbook steps are already done, then continue from the first unfinished step. ` +
+    `Do NOT redo finished steps and do not rewrite the story. If renders/full.mp4 is missing or was cut off, render again. ` +
+    `Money left for this video: $${left().toFixed(2)}.`;
+  let run = { result: "", sessionId: job.session_id || null };
+  if (resuming && done()) {
+    write("✔ The finished video was already saved: skipping straight to the end");
+  } else if (resuming) {
+    write(`💰 Continue limit $${buildCap.toFixed(2)}, $${(left() - buildCap).toFixed(2)} kept for finishing`);
+    const before = jobSpent(job.id);
+    if (job.session_id) run = await call({ kind: "build", budget: buildCap, resume: job.session_id, prompt: resumeNote });
+    // The old conversation could not be reopened (it failed at once, nearly free): start a new one that reads the folder.
+    const reopenFailed = job.session_id && !done() && !abortController.signal.aborted && /^error/i.test(run.result) && jobSpent(job.id) - before < 0.05;
+    if (!job.session_id || reopenFailed) {
+      if (job.session_id) write("Old conversation could not be reopened: continuing with a new one (the folder's work is kept)");
+      run = await call({ kind: "build", budget: +(left() * 0.72).toFixed(2), prompt: prompt + "\n\n## IMPORTANT: continue, do not start over\n" + resumeNote + budgetNote });
+    }
+  } else {
+    write(`💰 Build phase limit $${buildCap.toFixed(2)}, $${(left() - buildCap).toFixed(2)} kept for finishing`);
+    run = await call({ kind: "build", budget: buildCap, prompt: prompt + budgetNote });
+  }
   updateJob(job.id, { cost_usd: jobSpent(job.id), session_id: run.sessionId || null });
 
   // Phase 2 (finish): the build ran out of money before a final video, so finish with what exists, cheaply.
@@ -190,7 +220,10 @@ async function agentRun({ prompt, proj, dir, playbook, abortController, write, b
   });
   try {
   for await (const msg of q) {
-    if (msg.session_id) sessionId = msg.session_id;
+    if (msg.session_id && msg.session_id !== sessionId) {
+      sessionId = msg.session_id;
+      updateJob(jobId, { session_id: sessionId }); // saved at once, so a restart can reopen this conversation
+    }
     if (msg.type === "assistant") {
       // One API call can arrive as several messages with the same id: record its usage once.
       const mid = msg.message?.id;

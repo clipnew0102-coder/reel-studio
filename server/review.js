@@ -52,7 +52,7 @@ export async function reviewVideo(file, meta, script, jobId = null) {
     `a missing A/B end card when choices exist, spelling mistakes on screen, or post text that does not match the video. ` +
     `Small style nitpicks are not failures. List each concrete problem with its time so it can be fixed.` });
 
-  const client = new Anthropic({ apiKey: getSetting("anthropic_api_key") });
+  const client = new Anthropic({ apiKey: getSetting("anthropic_api_key"), timeout: 180000, maxRetries: 2 });
   const msg = await client.messages.parse({
     model: getSetting("model") || "claude-opus-5-5",
     max_tokens: 4000,
