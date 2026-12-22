@@ -16,7 +16,7 @@ If you truly cannot finish, write `output/FAILED.txt` with one short reason inst
 | command | what it does |
 |---|---|
 | `hf check` | HyperFrames lint + runtime + layout gate. Run after every edit of an `.html` file; fix all errors. |
-| `hf render -o renders/full.mp4` | Render the project (run it with a long timeout, e.g. 40 min; it takes 5–30 min). |
+| `hf render -o renders/full.mp4` | Render the project. Slow on this server (~1 min per second of video): ALWAYS run it in ONE Bash call with timeout 9000000 (150 min) and wait; never poll it, never start it twice. |
 | `snap.sh . "0.5,3,7.2,12" /tmp/x.jpg 4x2` | Contact sheet of frames at those seconds. Then LOOK at it with the Read tool. |
 | `voice_caps.py .` | ONE step for voice + captions + lengths: Kokoro voice from `SCRIPT.txt`, word timings, `assets/segs.json`, `compositions/captions.html`, and every `data-duration` in `index.html`. Prints V, DUR and each sentence's start–end time. Run it again whenever SCRIPT.txt changes. |
 | `finish.sh renders/full.mp4 output/final.mp4` | Compress for upload (H.264 CRF 21, AAC 192k, faststart) and print duration/size. |
@@ -52,7 +52,7 @@ makes music + sfx and reads DUR from `assets/segs.json` by itself.
    Fix anything wrong: subject out of frame or hidden, camera inside an object, text over a face,
    text cut off, empty/black frames, a shot that does not show what the voice says, ugly
    intersections. Fix it in one round, then re-snapshot only what you changed (at most 2 rounds in total).
-8. **Render:** `hf render -o renders/full.mp4` (long timeout). If it fails, read the error, fix,
+8. **Render:** `hf render -o renders/full.mp4` in one Bash call with timeout 9000000. If it fails, read the error, fix,
     re-run once more.
 9. **Finish:** `finish.sh renders/full.mp4 output/final.mp4`. Grab 5 frames from the final
     file with ffmpeg into one strip and look at it once.

@@ -184,7 +184,7 @@ async function agentRun({ prompt, proj, dir, playbook, abortController, write, b
         HF_VERSION: process.env.HF_VERSION || "0.10.59",
         KOKORO_DIR: process.env.KOKORO_DIR || path.join(ROOT, "models", "kokoro"),
         BASH_DEFAULT_TIMEOUT_MS: "600000",
-        BASH_MAX_TIMEOUT_MS: "3000000",
+        BASH_MAX_TIMEOUT_MS: "9000000",
       },
     },
   });
