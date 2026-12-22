@@ -176,7 +176,7 @@
         <label>Schedule slot se kitne ghante pehle banana shuru kare <input name="lead_hours" type="number" min="1" max="12" /></label>
         <label>Time zone <input name="timezone" /></label>
         <label class="switch"><input type="checkbox" name="quality_review" /><span></span> Quality check (doosra Claude har video dekh kar ghaltiyan theek karwaye)</label>
-        <label>Auto publish sirf tab, jab quality score kam az kam (1-10) <input name="min_auto_score" type="number" min="1" max="10" /></label>
+        <label>Auto publish sirf tab, jab quality score kam az kam (0 = hamesha post karo) <input name="min_auto_score" type="number" min="0" max="10" /></label>
         <label>Fail hone par kitni baar try kare <input name="max_attempts" type="number" min="1" max="4" /></label>
         <label>Purani videos kitne din rakhe <input name="keep_days" type="number" min="3" /></label>
         <button>Save</button>

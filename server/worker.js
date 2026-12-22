@@ -57,8 +57,9 @@ async function workLoop() {
     if (getJob(job.id).status === "rejected") return; // cancelled meanwhile
     if (r.ok) {
       // Auto publish only a video the reviewer passed with a good score; a weak one waits for the owner.
-      const minScore = Number(getSetting("min_auto_score")) || 7;
-      const weak = r.review && (!r.review.pass || r.review.score < minScore);
+      // 0 (default) = post whatever the score; above 0 = hold videos scored lower than that for Approve.
+      const minScore = Number(getSetting("min_auto_score")) || 0;
+      const weak = minScore > 0 && r.review && r.review.score < minScore;
       const auto = bool("auto_publish") && !weak;
       updateJob(job.id, { status: auto ? "approved" : "review", meta: JSON.stringify(r.meta), cost_usd: r.cost, resume: 0 });
       log("job", `#${job.id} ready: ${r.meta.title} ($${r.cost.toFixed(2)})${r.review ? ` — quality ${r.review.score}/10` : ""}`);

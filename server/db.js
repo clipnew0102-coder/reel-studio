@@ -68,7 +68,7 @@ const DEFAULTS = {
   comment_interval_min: "10",
   lead_hours: "3",
   quality_review: "1",          // 1 = a second Claude checks frames of every video and gets problems fixed
-  min_auto_score: "7",          // auto publish only videos the reviewer scored at least this (else wait for Approve)
+  min_auto_score: "0",          // 0 = auto publish whatever the score; N = hold videos scored below N for Approve
   max_attempts: "2",            // automatic retries when a video fails
   keep_days: "14",              // delete old video files after this many days              // start making a scheduled video this many hours before its slot
   schedule: JSON.stringify([
