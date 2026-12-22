@@ -1,7 +1,7 @@
 # Original synth music + SFX for "What if Earth had rings?" (deterministic)
 import numpy as np, soundfile as sf, os
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-SR=44100; END=33.3; L=int(END*SR)
+SR=44100; END=__import__('json').load(open('segs.json'))['total'] if os.path.exists('segs.json') else 33.3; L=int(END*SR)
 mus=np.zeros(L); sfx=np.zeros(L); rng=np.random.default_rng(7)
 def tv(d): return np.arange(int(d*SR))/SR
 def put(b,t,x,g=1.0):

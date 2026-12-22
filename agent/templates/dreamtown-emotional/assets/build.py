@@ -1,6 +1,6 @@
 import json,os,re
 os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DUR=82.5
+DUR=json.load(open('assets/segs.json'))['total'] if os.path.exists('assets/segs.json') else 82.5
 ws=json.load(open('assets/caption-words.json'))
 words=[[re.sub(r'^["“]+|[.,!?:;"”…]+$','',w['text']).replace('...',''),w['start'],w['end']] for w in ws]
 doc=(open('assets/head.html').read()+open('assets/world.js').read()+open('assets/chars.js').read()+open('assets/extra.js').read()+open('assets/shots.js').read()).replace('__DUR__',str(DUR)).replace('__WORDS__',json.dumps(words))

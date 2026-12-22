@@ -18,14 +18,15 @@ If you truly cannot finish, write `output/FAILED.txt` with one short reason inst
 | `hf check` | HyperFrames lint + runtime + layout gate. Run after every edit of an `.html` file; fix all errors. |
 | `hf render -o renders/full.mp4` | Render the project (run it with a long timeout, e.g. 40 min; it takes 5–30 min). |
 | `snap.sh . "0.5,3,7.2,12" /tmp/x.jpg 4x2` | Contact sheet of frames at those seconds. Then LOOK at it with the Read tool. |
-| `tts.py SCRIPT.txt assets/voice/voice.wav` | Free Kokoro voice (am_adam), cleaned and loudness-normalised. Prints the length. |
-| `align.py . SCRIPT.txt` | Word timings → `assets/caption-words.json` (+0.15 s voice offset). |
-| `build_caps.py .` | Builds `compositions/captions.html` from caption-words + `assets/segs.json` (`{"total": DUR}`). |
+| `voice_caps.py .` | ONE step for voice + captions + lengths: Kokoro voice from `SCRIPT.txt`, word timings, `assets/segs.json`, `compositions/captions.html`, and every `data-duration` in `index.html`. Prints V, DUR and each sentence's start–end time. Run it again whenever SCRIPT.txt changes. |
 | `finish.sh renders/full.mp4 output/final.mp4` | Compress for upload (H.264 CRF 21, AAC 192k, faststart) and print duration/size. |
 | `python3` (venv with numpy, soundfile) | For `assets/gen_audio.py` (procedural music + sound effects). |
 
-Read the HyperFrames skill (`/hyperframes`) before you write or change compositions; it holds the
-render contract. The template already follows it – keep its structure.
+The template already follows the HyperFrames render contract – keep its structure. Do NOT load skills
+or read docs up front (they cost a lot of money): only open `/hyperframes` if `hf check` shows an error
+you cannot understand. Build files: `assets/build.py` builds `compositions/story.html` from the scene
+code (edit the scene/shot file it names, then run `python3 assets/build.py`); `assets/gen_audio.py`
+makes music + sfx and reads DUR from `assets/segs.json` by itself.
 
 ## The work loop (follow in order)
 
@@ -35,13 +36,8 @@ render contract. The template already follows it – keep its structure.
    topic (which numbers or votes led to it)"}`. The owner's dashboard shows it live.
 2. **Write the script** in `SCRIPT.txt` – one sentence per line, English only, spoken naturally.
    Length per the series bible. First line = the hook (a question or shock in under 2 s).
-3. **Voice:** `tts.py SCRIPT.txt assets/voice/voice.wav`. Note the printed length V.
-   Video length DUR = V + ~0.7 s (end card breathing room), rounded to 0.1.
-4. **Captions:** `align.py . SCRIPT.txt`, then `echo '{"total": DUR}' > assets/segs.json`,
-   then `build_caps.py .`.
-5. **index.html:** set every `data-duration` of the root, story and captions to DUR, music/sfx
-   to DUR, and the voice `<audio>` `data-duration` to V (it starts at 0.15).
-6. **Story scenes:** rewrite `compositions/story.html` for this script. Reuse the template's
+3. **Voice + captions + lengths:** `voice_caps.py .` (one command). Use the sentence times it prints.
+4. **Story scenes:** change the scene code for this script (the file `assets/build.py` reads), then `python3 assets/build.py`. Reuse the template's
    world/helpers (3D town, people, sky, camera shots list, overlay text with pop-in). Time every
    shot and every on-screen text to the caption word times (`assets/caption-words.json`).
    - A new shot every 1.5–3.5 s. Every sentence gets its own picture that SHOWS what is said.
@@ -49,18 +45,18 @@ render contract. The template already follows it – keep its structure.
      (top 160 px to bottom 420 px free for UI and captions).
    - Only deterministic code: no `Math.random()`, `Date.now()`, network, or timers. Seed RNGs.
    - JS gotcha: write `Math.exp(-(x**2))`, never `-x**2`.
-7. **Music & SFX:** rewrite the timeline part of `assets/gen_audio.py` (keep its helper
-   functions) to match the moods and hit points of this script; set its END to DUR; run it.
-8. **Check:** `hf check` until it passes.
-9. **Look:** snapshot 8–12 moments (every shot, hook, end card) with `snap.sh` and READ the sheet.
+5. **Music & SFX:** rewrite the timeline part of `assets/gen_audio.py` (keep its helper
+   functions) to match the moods and hit points of this script; it reads DUR itself; run it (`cd assets && python3 gen_audio.py`).
+6. **Check:** `hf check` until it passes.
+7. **Look:** snapshot 8–12 moments (every shot, hook, end card) with `snap.sh` and READ the sheet.
    Fix anything wrong: subject out of frame or hidden, camera inside an object, text over a face,
    text cut off, empty/black frames, a shot that does not show what the voice says, ugly
-   intersections. Re-snapshot what you changed. Two or three fix rounds are normal.
-10. **Render:** `hf render -o renders/full.mp4` (long timeout). If it fails, read the error, fix,
+   intersections. Fix it in one round, then re-snapshot only what you changed (at most 2 rounds in total).
+8. **Render:** `hf render -o renders/full.mp4` (long timeout). If it fails, read the error, fix,
     re-run once more.
-11. **Finish:** `finish.sh renders/full.mp4 output/final.mp4`. Grab 5 frames from the final
+9. **Finish:** `finish.sh renders/full.mp4 output/final.mp4`. Grab 5 frames from the final
     file with ffmpeg into one strip and look at it once.
-12. **Write `output/meta.json`.**
+10. **Write `output/meta.json`.**
 
 ## output/meta.json
 
@@ -91,6 +87,10 @@ re-read each turn), so:
 - At most 2 snapshot rounds (one before render, one strip of the final file). Render once; re-render
   only for a real error.
 - No exploring, no long explanations, no repeated `hf check` without a change in between.
+- Money plan for the whole video: idea + script + voice ≈ 10%, scenes ≈ 45%, check + one look ≈ 15%,
+  render + finish + meta ≈ 10%, rest is safety. Start the render by the time ~70% of the build money is gone.
+- If a server tool itself is broken (voice, whisper, ffmpeg, hf), do NOT debug or reinstall it: write
+  `output/FAILED.txt` starting with "SERVER SETUP:" and the exact error line, and stop at once.
 - If you are told the build money is used up, stop improving and finish with what exists.
 
 ## Hard rules

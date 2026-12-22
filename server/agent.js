@@ -80,7 +80,7 @@ export async function runJob(job, abortController) {
     write(`❌ ${pre}`); out.end();
     return { ok: false, error: pre, cost: jobSpent(job.id) };
   }
-  write("✔ Server check passed (voice + ffmpeg)");
+  write("✔ Server check passed (voice + captions + ffmpeg)");
 
   // Hard budget for the whole job (all runs, retries, review). Never more than this.
   const budget = Number(getSetting("max_budget_usd")) || 2;
@@ -240,11 +240,18 @@ export async function preflight(dir) {
     await execFileP(path.join(ROOT, "venv", "bin", "python"), [path.join(TOOLS, "tts.py"), txt, wav], {
       timeout: 180000,
       env: { ...process.env, KOKORO_DIR: process.env.KOKORO_DIR || path.join(ROOT, "models", "kokoro") } });
-    return null;
   } catch (e) {
     const err = String(e.stderr || e.message || e).trim().split("\n").slice(-2).join(" ").slice(0, 300);
     return `SERVER SETUP: the voice (Kokoro) does not work on this server, so no video was started and nothing was spent. Run: sudo reel-studio-update — ${err}`;
   } finally { fs.rmSync(txt, { force: true }); fs.rmSync(wav, { force: true }); }
+  try {
+    await execFileP(path.join(ROOT, "venv", "bin", "python"), ["-c",
+      "from faster_whisper import WhisperModel; WhisperModel('base.en', device='cpu', compute_type='int8')"], { timeout: 300000 });
+  } catch (e) {
+    const err = String(e.stderr || e.message || e).trim().split("\n").slice(-1)[0].slice(0, 300);
+    return `SERVER SETUP: captions (Whisper) do not work on this server, so no video was started and nothing was spent. Run: sudo reel-studio-update — ${err}`;
+  }
+  return null;
 }
 
 // Poster image for the dashboard, taken from the finished video.

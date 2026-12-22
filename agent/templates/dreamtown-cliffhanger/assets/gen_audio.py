@@ -1,6 +1,6 @@
 import numpy as np, soundfile as sf, os
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
-SR=44100; END=39.8; L=int(END*SR); rng=np.random.default_rng(5)
+SR=44100; END=__import__('json').load(open('segs.json'))['total'] if __import__('os').path.exists('segs.json') else 39.8; L=int(END*SR); rng=np.random.default_rng(5)
 mus=np.zeros(L); sfx=np.zeros(L)
 def tv(d): return np.arange(int(d*SR))/SR
 def put(b,t,x,g=1.0):
@@ -38,3 +38,6 @@ put(sfx,31.0,noise(.2,400,2000)*np.exp(-tv(.2)*15),.3)
 put(sfx,36.5,kick(),.4);put(sfx,37.85,kick(),.4)
 def norm(x,db): r=np.sqrt(np.mean(x**2))+1e-9; return x*(10**(db/20)/r)
 mus=np.clip(norm(mus,-27),-1,1); sfx=np.clip(norm(sfx,-22),-1,1)
+os.makedirs('audio',exist_ok=True)
+sf.write('audio/music.wav',np.stack([mus,mus],1).astype(np.float32),SR); sf.write('audio/sfx.wav',np.stack([sfx,sfx],1).astype(np.float32),SR)
+print('music + sfx written',END)

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Original score + SFX for 'We Live On A Music Box'. Deterministic (fixed seed)."""
 import numpy as np, wave, os
-SR = 48000; DUR = 82.5; N = int(SR * DUR)
+_S = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'segs.json')
+SR = 48000; DUR = __import__('json').load(open(_S))['total'] if os.path.exists(_S) else 82.5; N = int(SR * DUR)
 rng = np.random.default_rng(7)
 D = os.path.dirname(os.path.abspath(__file__))
 
