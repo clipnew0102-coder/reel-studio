@@ -6,7 +6,7 @@ import { db, getSetting, bool, updateJob, jobDir, log } from "./db.js";
 import { reviewVideo } from "./review.js";
 import { performanceNotes } from "./analytics.js";
 import { dreamtownPlan, votesFor } from "./brain.js";
-import { recordCall, recordRunTotal, jobSpent } from "./spend.js";
+import { recordCall, recordRunTotal, jobSpent, estimate } from "./spend.js";
 import { execFileSync, execFile } from "node:child_process";
 import { promisify } from "node:util";
 const execFileP = promisify(execFile);
@@ -138,7 +138,7 @@ export async function runJob(job, abortController) {
 
   // Phase 2 (finish): the build ran out of money before a final video, so finish with what exists, cheaply.
   if (!done() && !abortController.signal.aborted && run.sessionId && /budget/i.test(run.result) && left() >= 0.15) {
-    const cap = +(left() - 0.03).toFixed(2);
+    const cap = +(left() - 0.15).toFixed(2);
     write(`💰 Build limit reached. Finishing with what exists (limit $${cap.toFixed(2)})`);
     run = await call({ kind: "finish", budget: cap, resume: run.sessionId, effort: "low",
       prompt: `STOP building: the money for building is used up. Finish NOW with what exists, spending as little as possible: ` +
@@ -160,7 +160,7 @@ export async function runJob(job, abortController) {
       updateJob(job.id, { review: JSON.stringify(review), cost_usd: jobSpent(job.id) });
       if (review.pass) break;
       if (left() < 0.6 || !run.sessionId) { write(`💰 Only $${left().toFixed(2)} left: keeping the video without fixes.`); break; }
-      run = await call({ kind: "fix", budget: +(left() - 0.05).toFixed(2), resume: run.sessionId,
+      run = await call({ kind: "fix", budget: +(left() - 0.15).toFixed(2), resume: run.sessionId,
         prompt: `A strict reviewer watched output/final.mp4 and found these problems:\n- ${review.issues.join("\n- ")}\n\n` +
           `Fix them in the project (most important first; budget left is about $${(left() - 0.05).toFixed(2)}), run hf check, ` +
           `re-render, run finish.sh again to overwrite output/final.mp4, and update output/meta.json if the text needs it.` });
@@ -186,9 +186,14 @@ export async function runJob(job, abortController) {
 }
 
 async function agentRun({ prompt, proj, dir, playbook, abortController, write, budget, resume, jobId, run, kind, effort }) {
-  let cost = 0, result = "", sessionId = resume || null, step = 0;
+  let cost = 0, result = "", sessionId = resume || null, step = 0, runSpent = 0, stoppedByUs = false;
   const model = getSetting("model") || "claude-opus-5-5";
   const seen = new Set();
+  // Our own hard limit, counted from every billed API call of this run (tokens x price). It does not depend
+  // on the SDK's own total, which can include an earlier part of a reopened conversation.
+  const runAbort = new AbortController();
+  const onJobAbort = () => runAbort.abort();
+  abortController.signal.addEventListener("abort", onJobAbort);
   const q = query({
     prompt,
     options: {
@@ -196,9 +201,10 @@ async function agentRun({ prompt, proj, dir, playbook, abortController, write, b
       resume: resume || undefined,
       model,
       effort: effort || getSetting("effort") || "medium",
-      maxBudgetUsd: budget,
+      // SDK limit only as a backstop for a fresh conversation; our own counter below is the real limit.
+      maxBudgetUsd: resume ? undefined : +(budget * 1.5).toFixed(2),
       maxTurns: 400,
-      abortController,
+      abortController: runAbort,
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
       settingSources: ["user", "project"],
@@ -231,6 +237,12 @@ async function agentRun({ prompt, proj, dir, playbook, abortController, write, b
         seen.add(mid);
         const tools = (msg.message.content || []).filter((b) => b.type === "tool_use").map((b) => b.name).join(",");
         recordCall({ job_id: jobId, kind, run, step: ++step, model: msg.message.model || model, usage: msg.message.usage, note: tools || "text" });
+        runSpent += estimate(msg.message.model || model, msg.message.usage);
+        if (runSpent >= budget && !stoppedByUs) {
+          stoppedByUs = true;
+          write(`💰 Limit of this phase reached ($${runSpent.toFixed(2)} of $${budget.toFixed(2)}): stopping it`);
+          runAbort.abort();
+        }
       }
       for (const b of msg.message.content || []) {
         if (b.type === "text" && b.text.trim()) write(`🤖 ${b.text.trim().slice(0, 600)}`);
@@ -248,17 +260,22 @@ async function agentRun({ prompt, proj, dir, playbook, abortController, write, b
         if (txt) write(`   ${b.is_error ? "⚠" : "↳"} ${txt.slice(0, 220)}`);
       }
     } else if (msg.type === "result") {
-      cost = msg.total_cost_usd || 0;
-      result = msg.subtype === "success" ? (msg.result || "") : msg.subtype;
+      // A fresh conversation: the SDK total also covers hidden helper calls, so take the larger.
+      // A reopened one: the SDK total may include the earlier part (already counted), so use our own count.
+      const sdk = msg.total_cost_usd || 0;
+      cost = resume ? runSpent : Math.max(runSpent, sdk);
+      result = stoppedByUs ? "error_max_budget_usd" : msg.subtype === "success" ? (msg.result || "") : msg.subtype;
       write(`RESULT ${msg.subtype} cost $${cost.toFixed(2)} turns ${msg.num_turns}`);
-      recordRunTotal({ job_id: jobId, kind, run, model, cost, turns: msg.num_turns, subtype: msg.subtype });
+      recordRunTotal({ job_id: jobId, kind, run, model, cost, turns: msg.num_turns, subtype: `${msg.subtype}, sdk $${sdk.toFixed(2)}` });
     }
   }
   } catch (e) {
-    // The run crashed before reporting its total: its recorded steps still count against the budget.
-    cost = jobSpent(jobId);
-    result = `error: ${String(e?.message || e).slice(0, 300)}`;
-    write(`⚠ Run stopped: ${result}`);
+    // Stopped by us or crashed before reporting a total: its recorded steps count against the budget.
+    cost = runSpent;
+    result = stoppedByUs ? "error_max_budget_usd" : `error: ${String(e?.message || e).slice(0, 300)}`;
+    if (!stoppedByUs) write(`⚠ Run stopped: ${result}`);
+  } finally {
+    abortController.signal.removeEventListener("abort", onJobAbort);
   }
   return { cost, result, sessionId };
 }
