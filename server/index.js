@@ -7,7 +7,7 @@ import path from "node:path";
 import { db, DATA_DIR, getSetting, setSetting, getJob, updateJob, createJob, jobDir, log } from "./db.js";
 import { startLoops, currentJob, cancelJob, publishJob } from "./worker.js";
 import { runComments } from "./comments.js";
-import { votesFor, makeThumb } from "./agent.js";
+import { votesFor, makeThumb, preflight } from "./agent.js";
 import { insights, preview } from "./brain.js";
 import { finance, jobSteps, jobSpent } from "./spend.js";
 import { syncAnalytics } from "./analytics.js";
@@ -305,17 +305,18 @@ app.get("/media/:id.mp4", (req, res) => {
 // System health: everything the video agent needs on this server.
 // The Python check can take a while on a cold small server, so it runs in the background
 // and its last result is remembered instead of blocking the page.
-let pyOk = null, pyRunning = false;
+let pyOk = null, pyErr = null, pyRunning = false, pyAt = Date.now();
 function checkPython() {
   if (pyRunning) return; pyRunning = true;
-  exec(`${path.join(ROOT, "venv", "bin", "python")} -c "import kokoro_onnx, faster_whisper"`, { timeout: 180000 },
-    (err) => { pyOk = !err; pyRunning = false; });
+  // A real voice test (not just an import): this is what failed on AlmaLinux 8 before.
+  preflight(DATA_DIR).then((err) => { pyOk = !err; pyErr = err; pyRunning = false; })
+    .catch((e) => { pyOk = false; pyErr = String(e); pyRunning = false; });
 }
 checkPython();
 const nonEmptyDir = (d) => { try { return fs.readdirSync(d).length > 0; } catch { return false; } };
 app.get("/api/health", (req, res) => {
   const sh = (cmd) => { try { return execSync(cmd, { stdio: ["ignore", "pipe", "ignore"], timeout: 20000 }).toString().trim(); } catch { return ""; } };
-  if (pyOk !== true) checkPython();
+  if (pyOk !== true && Date.now() - pyAt > 300000) { pyAt = Date.now(); checkPython(); }
   const home = process.env.HOME || "";
   const kok = process.env.KOKORO_DIR || path.join(ROOT, "models", "kokoro");
   const checks = {
@@ -329,7 +330,7 @@ app.get("/api/health", (req, res) => {
     zernio_accounts: !!(getSetting("zernio_youtube_account") || getSetting("zernio_instagram_account")),
   };
   const disk = sh(`df -h ${DATA_DIR} | tail -1`).split(/\s+/);
-  res.json({ checks, disk_free: disk[3] || "?", disk_used: disk[4] || "?" });
+  res.json({ checks, voice_error: pyOk === false ? pyErr : null, disk_free: disk[3] || "?", disk_used: disk[4] || "?" });
 });
 app.post("/api/comments/run", async (req, res) => res.json(await runComments({ force: true })));
 

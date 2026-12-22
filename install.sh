@@ -134,8 +134,10 @@ done
 chown -R "$SVC_USER:$SVC_USER" "$APP/models"
 sudo -u "$SVC_USER" bash -c "cd $APP && venv/bin/python -c \"from faster_whisper import WhisperModel; WhisperModel('base.en', device='cpu', compute_type='int8')\"" \
   && ok "Whisper model ready"
-sudo -u "$SVC_USER" bash -c "cd /tmp && printf 'Reel Studio is ready.\n' > /tmp/rs-t.txt && \
-  KOKORO_DIR=$APP/models/kokoro $APP/venv/bin/python $APP/agent/tools/tts.py /tmp/rs-t.txt /tmp/rs-t.wav" && ok "Voice test passed"
+bash "$APP/scripts/ensure-espeak.sh" || true
+if sudo -u "$SVC_USER" bash -c "cd /tmp && printf 'Reel Studio is ready.\n' > /tmp/rs-t.txt && \
+  KOKORO_DIR=$APP/models/kokoro $APP/venv/bin/python $APP/agent/tools/tts.py /tmp/rs-t.txt /tmp/rs-t.wav"; then ok "Voice test passed"
+else printf "\033[1;31m❌ Voice test FAILED — videos cannot be made until this works\033[0m\n"; fi
 
 # ---------- HyperFrames: render browser + skills ----------
 say "Installing the HyperFrames renderer and skills"

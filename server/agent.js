@@ -7,7 +7,9 @@ import { reviewVideo } from "./review.js";
 import { performanceNotes } from "./analytics.js";
 import { dreamtownPlan, votesFor } from "./brain.js";
 import { recordCall, recordRunTotal, jobSpent } from "./spend.js";
-import { execFileSync } from "node:child_process";
+import { execFileSync, execFile } from "node:child_process";
+import { promisify } from "node:util";
+const execFileP = promisify(execFile);
 export { votesFor };
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
@@ -71,6 +73,14 @@ export async function runJob(job, abortController) {
   const write = (s) => out.write(`[${new Date().toISOString().slice(11, 19)}] ${s}\n`);
   write(`START ${template} — ${instruction || job.topic}`);
   for (const r of reasons) write(`🧠 ${r}`);
+
+  // Free check before any money is spent: can this server make a voice?
+  const pre = await preflight(dir);
+  if (pre) {
+    write(`❌ ${pre}`); out.end();
+    return { ok: false, error: pre, cost: jobSpent(job.id) };
+  }
+  write("✔ Server check passed (voice + ffmpeg)");
 
   // Hard budget for the whole job (all runs, retries, review). Never more than this.
   const budget = Number(getSetting("max_budget_usd")) || 2;
@@ -178,6 +188,7 @@ async function agentRun({ prompt, proj, dir, playbook, abortController, write, b
       },
     },
   });
+  try {
   for await (const msg of q) {
     if (msg.session_id) sessionId = msg.session_id;
     if (msg.type === "assistant") {
@@ -210,7 +221,30 @@ async function agentRun({ prompt, proj, dir, playbook, abortController, write, b
       recordRunTotal({ job_id: jobId, kind, run, model, cost, turns: msg.num_turns, subtype: msg.subtype });
     }
   }
+  } catch (e) {
+    // The run crashed before reporting its total: its recorded steps still count against the budget.
+    cost = jobSpent(jobId);
+    result = `error: ${String(e?.message || e).slice(0, 300)}`;
+    write(`⚠ Run stopped: ${result}`);
+  }
   return { cost, result, sessionId };
+}
+
+// Returns an error text when the server cannot make a video (costs nothing), else null.
+export async function preflight(dir) {
+  try { await execFileP("ffmpeg", ["-version"], { timeout: 20000 }); }
+  catch { return "SERVER SETUP: ffmpeg is missing. Run: sudo reel-studio-update"; }
+  const txt = path.join(dir, "preflight.txt"), wav = path.join(dir, "preflight.wav");
+  try {
+    fs.writeFileSync(txt, "Voice check.\n");
+    await execFileP(path.join(ROOT, "venv", "bin", "python"), [path.join(TOOLS, "tts.py"), txt, wav], {
+      timeout: 180000,
+      env: { ...process.env, KOKORO_DIR: process.env.KOKORO_DIR || path.join(ROOT, "models", "kokoro") } });
+    return null;
+  } catch (e) {
+    const err = String(e.stderr || e.message || e).trim().split("\n").slice(-2).join(" ").slice(0, 300);
+    return `SERVER SETUP: the voice (Kokoro) does not work on this server, so no video was started and nothing was spent. Run: sudo reel-studio-update — ${err}`;
+  } finally { fs.rmSync(txt, { force: true }); fs.rmSync(wav, { force: true }); }
 }
 
 // Poster image for the dashboard, taken from the finished video.

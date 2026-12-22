@@ -40,7 +40,9 @@ export function recordRunTotal({ job_id, kind, run, model, cost, turns, subtype 
     cost_usd: cost, exact: 1, note: `${kind}: ${subtype}, ${turns} turns` });
 }
 // Money actually charged = exact run totals + single API calls (review, comments).
-const CHARGED = "(kind='run' OR (kind IN ('review','comments')))";
+// A run that crashed before reporting its total still cost money: count its step estimates.
+const CHARGED = `(kind='run' OR kind IN ('review','comments') OR (kind NOT IN ('run','review','comments') AND run IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM spend t WHERE t.kind='run' AND t.job_id=spend.job_id AND t.run=spend.run)))`;
 export function jobSpent(jobId) {
   return db.prepare(`SELECT COALESCE(SUM(cost_usd),0) s FROM spend WHERE job_id=? AND ${CHARGED}`).get(jobId).s;
 }
@@ -49,7 +51,7 @@ export function finance() {
   const tiles = {
     today: sum("created_at >= date('now')"), d7: sum("created_at >= datetime('now','-7 days')"),
     d30: sum("created_at >= datetime('now','-30 days')"), all: sum("1=1"),
-    wasted: db.prepare(`SELECT COALESCE(SUM(s.cost_usd),0) s FROM spend s JOIN jobs j ON j.id=s.job_id WHERE ${CHARGED.replace(/kind/g, "s.kind")} AND j.status IN ('failed','rejected')`).get().s,
+    wasted: db.prepare(`SELECT COALESCE(SUM(cost_usd),0) s FROM spend WHERE ${CHARGED} AND job_id IN (SELECT id FROM jobs WHERE status IN ('failed','rejected'))`).get().s,
   };
   const done = db.prepare(`SELECT j.id, (SELECT COALESCE(SUM(cost_usd),0) FROM spend WHERE job_id=j.id AND ${CHARGED}) c FROM jobs j
                            WHERE j.status IN ('review','approved','scheduled','published','ready_manual') AND EXISTS(SELECT 1 FROM spend WHERE job_id=j.id)`).all();
